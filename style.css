@@ -48,3 +48,85 @@ body {
 .muted { color: var(--chalk-dim); }
 .ok { color: #a8e39a; }
 .ng { color: #ffb4a8; }
+
+/* ---------- 第1段階：参加者の画面 ---------- */
+.en { font-family: "Inter", sans-serif; }
+.app { min-height: 100vh; display: flex; flex-direction: column; }
+.app main { flex: 1; display: flex; flex-direction: column; }
+.topline .right { display: flex; gap: 10px; align-items: center; }
+.net { font-size: 14px; }
+.net.off { color: #ffb4a8; }
+
+/* TECの色をまとめて使う */
+.tec-PTEC  { --tec: var(--ptec);  --tec-ink: var(--ptec-ink); }
+.tec-BTEC  { --tec: var(--btec);  --tec-ink: var(--btec-ink); }
+.tec-KCTEC { --tec: var(--kctec); --tec-ink: var(--kctec-ink); }
+
+/* TECのボタン */
+.tecs { display: flex; gap: 10px; margin-bottom: 14px; }
+.tecs button {
+  flex: 1; min-height: 52px; border-radius: 999px; border: 3px solid transparent;
+  background: var(--tec); color: var(--tec-ink); font: inherit; font-weight: 600; cursor: pointer;
+}
+.tecs button.on { border-color: var(--chalk); }
+
+/* 名前の一覧 */
+.names { display: flex; flex-direction: column; gap: 12px; }
+.name {
+  display: flex; justify-content: space-between; align-items: center; gap: 10px;
+  min-height: 64px; padding: 12px 20px; border-radius: var(--radius);
+  background: var(--tec); color: var(--tec-ink); border: 3px solid transparent;
+  font: inherit; text-align: left; cursor: pointer;
+}
+.name b { font-size: 24px; }
+.name small { font-size: 15px; opacity: .85; }
+.name.on { border-color: var(--chalk); }
+
+/* 下に固定するボタンの段 */
+.bottom { margin-top: auto; padding-top: 16px; display: flex; gap: 12px; }
+.bottom .btn { flex: 1; min-height: 60px; font-size: 18px; }
+.bottom .btn.back { flex: 0 0 34%; }
+.btn .km { font-weight: 700; font-size: 20px; margin-right: 8px; }
+.btn .en { font-size: 15px; opacity: .8; }
+.btn[disabled] { opacity: .4; cursor: default; }
+.note { text-align: center; color: var(--chalk-dim); font-size: 14px; margin: 12px 0 0; }
+
+/* 問いの番号ボタン */
+.qtabs { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; align-items: center; }
+.qtabs button {
+  min-width: 46px; height: 46px; padding: 0 10px; border-radius: 999px; font: inherit;
+  background: transparent; color: var(--chalk); border: 1.5px solid var(--line); cursor: pointer;
+}
+.qtabs button.done { background: #4a504d; border-color: #4a504d; }
+.qtabs button.cur { background: var(--chalk); color: #2a2f2d; border-color: var(--chalk); font-weight: 700; }
+
+/* 問いの文 */
+.q-km { font-family: "Noto Sans Khmer", sans-serif; font-size: 24px; font-weight: 700; line-height: 1.6; margin: 4px 0; }
+.q-en { color: var(--chalk-dim); font-size: 16px; }
+.q-hint { color: var(--chalk-dim); font-size: 14px; margin-top: 4px; }
+.tag { display: inline-block; font-size: 12px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line); color: var(--chalk-dim); margin-left: 6px; vertical-align: middle; }
+.tag.req { border-color: #e7c66b; color: #e7c66b; }
+
+/* 書く欄 */
+textarea.write {
+  width: 100%; min-height: 40vh; margin-top: 14px; padding: 18px 20px; resize: vertical;
+  border: none; border-radius: var(--radius); background: var(--tec); color: var(--tec-ink);
+  font-family: "Noto Sans Khmer", "Inter", sans-serif; font-size: 20px; line-height: 1.7;
+}
+textarea.write:focus { outline: 3px solid var(--chalk); }
+.under { display: flex; justify-content: space-between; color: var(--chalk-dim); font-size: 14px; margin-top: 8px; gap: 10px; }
+.save.off { color: #ffb4a8; }
+
+/* 他者の回答カード */
+.acard { border-radius: var(--radius); padding: 16px 20px; margin: 0 0 14px; background: var(--tec); color: var(--tec-ink); }
+.acard.mine { outline: 3px solid var(--chalk); }
+.acard .meta { font-size: 14px; opacity: .85; }
+.acard .big { font-family: "Noto Sans Khmer", "Inter", sans-serif; font-size: 21px; font-weight: 600; line-height: 1.6; margin: 6px 0; white-space: pre-wrap; }
+.acard .small { font-size: 15px; opacity: .85; white-space: pre-wrap; }
+.acard .part + .part { border-top: 1px solid rgba(0,0,0,.12); margin-top: 10px; padding-top: 10px; }
+.empty { color: var(--chalk-dim); text-align: center; padding: 30px 0; }
+
+@media (min-width: 900px) {
+  .wrap { max-width: 980px; }
+  .q-km { font-size: 28px; }
+}

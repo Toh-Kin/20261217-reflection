@@ -6,74 +6,352 @@
 <title>Reflection Session</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=Noto+Sans+Khmer:wght@400;600;700&family=Noto+Sans+JP:wght@400;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=Noto+Sans+Khmer:wght@400;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<div class="wrap">
-  <div class="topline"><span>Reflection Session</span><span>17 Dec 2026</span></div>
-
-  <div class="stepbar">
-    <div class="of">Step 0 · 接続テスト</div>
-    <div class="title-km km">ការសាកល្បង</div>
-    <div class="title-en">Connection test（第0段階：まだ空のアプリです）</div>
+<div class="wrap app">
+  <div class="topline">
+    <span id="who">Reflection Session</span>
+    <span class="right"><span id="net" class="net"></span></span>
   </div>
-
-  <div id="out" class="card plain">確認しています…</div>
-  <div id="preview"></div>
-
-  <p class="muted" style="font-size:14px">
-    このページは、Apps Script とスプシにつながるかを確かめるためのものです。
-    第1段階で、名前を選ぶ画面に置き換わります。
-  </p>
-  <button class="btn" onclick="run()">もう一度たしかめる</button>
+  <div class="stepbar" id="stepbar">
+    <div class="of">…</div>
+    <div class="title-km km">…</div>
+  </div>
+  <main id="main"><div class="empty">Loading…</div></main>
 </div>
 
 <script src="config.js"></script>
 <script src="common.js"></script>
 <script>
-function line(ok, text) {
-  return '<div class="' + (ok ? 'ok' : 'ng') + '">' + (ok ? '✓ ' : '✗ ') + RS.esc(text) + '</div>';
-}
-function run() {
-  var out = document.getElementById('out');
-  var pv = document.getElementById('preview');
-  out.innerHTML = '確認しています…';
-  pv.innerHTML = '';
-  Promise.all([RS.get('check'), RS.get('boot')]).then(function (r) {
-    var c = r[0], b = r[1];
-    var h = '';
-    h += line(true, 'Apps Script につながりました（' + c.version + '）');
-    h += line(c.missingTabs && c.missingTabs.length === 0,
-      c.missingTabs && c.missingTabs.length ? 'スプシに足りないタブ: ' + c.missingTabs.join('、') : 'スプシのタブはそろっています');
-    h += line(c.adminPassIsSet, c.adminPassIsSet ? '合言葉（ADMIN_PASS）が入っています' : '合言葉（ADMIN_PASS）がまだ入っていません');
-    h += '<div class="muted">テストモード（チェック前の文言も表示）: ' + (c.testMode ? 'オン' : 'オフ') + '</div>';
-    if (b.ok) {
-      h += line(true, '参加者 ' + b.roster.length + '名、問い ' + b.questions.length + '件、文言 ' + Object.keys(b.labels).length + '件を読み込みました');
-      var lag = Math.round(Math.abs(RS.serverNow() - Date.now()) / 1000);
-      h += '<div class="muted">この端末とサーバーの時計のずれ: 約' + lag + '秒（タイマーは自動で補正します）</div>';
-    } else {
-      h += line(false, '読み込みでエラー: ' + b.error);
-    }
-    out.innerHTML = h;
+/* ================================================================
+   参加者の画面（第1段階：名前を選ぶ・書く・読む）
+   ================================================================ */
+var B = RS.store.get('boot', null);       /* 名簿・問い・文言（前回の分を先に使う） */
+var me = RS.store.get('me', null);        /* 自分の名前（端末が覚える） */
+var step = RS.store.get('step', 1);       /* いまのステップ */
+var picking = !me;                        /* 名前を選び直している途中か */
+var pickTec = me ? me.tec : 'PTEC';
+var pickId = me ? me.id : null;
+var qIdx = RS.store.get('qIdx', 0);       /* 書いている問いの番号（0から） */
+var readTab = RS.store.get('readTab', 'Q1');
+var answers = null;                       /* 他者の回答 */
+var online = true;
 
-    /* 文字の見え方の確認：最初の問いと、TECの色 */
-    if (b.ok && b.questions.length) {
-      var q = b.questions[0];
-      pv.innerHTML =
-        '<div class="card KCTEC"><div style="font-size:14px">' + RS.esc(q.qid) + ' の見え方</div>' +
-        '<div class="km" style="font-size:24px;font-weight:600">' + RS.esc(q.km) + '</div>' +
-        '<div style="font-size:15px;opacity:.8">' + RS.esc(q.en) + '</div></div>' +
-        '<div class="card PTEC">PTEC</div><div class="card BTEC">BTEC</div>';
-    } else if (b.ok) {
-      pv.innerHTML = '<div class="card plain muted">表示できる問いがありません。テストモードをオンにするか、「問い」タブの native_checked を TRUE にしてください。</div>';
-    }
-  }).catch(function (e) {
-    out.innerHTML = line(false, 'つながりません: ' + e.message) +
-      '<div class="muted">config.js の URL と、Apps Script の公開設定（アクセスできるユーザー：全員）を確かめてください。</div>';
+var TECS = ['PTEC', 'BTEC', 'KCTEC'];
+var FALLBACK = {
+  step1: ['Choose your name'], step2: ['Write your reflection'], step3: ["Read others' answers"],
+  step4: ['Learn from others'], step5: ['Discuss with others'], step6: ['TEC plan for 2027'],
+  step7: ['My next step'], step8: ['Check-out'],
+  'btn.next': ['Next'], 'btn.back': ['Back'], 'btn.submit': ['Submit'], 'btn.changeName': ['Change name'],
+  'status.saved': ['Saved'], 'status.saving': ['Saving...'], 'status.offline': ['Offline (will send when connected)'],
+  'status.submitted': ['Submitted'], 'label.writeLang': ['Write in Khmer or English'],
+  'label.required': ['Required'], 'label.optional': ['Optional'], 'label.you': ['You'],
+  'msg.waiting': ['Please wait. We will start soon.'], 'msg.notYet': ['This step is coming soon.'],
+  'msg.noAnswers': ['No answers yet.'], 'msg.missing': ['Some required questions are still empty.'],
+  'msg.sampleNames': ["If you can't find your name, please tell the staff."]
+};
+
+/* ---------- 文言 ---------- */
+function L(key) {
+  var l = B && B.labels && B.labels[key];
+  if (l) return { km: l.km || '', en: l.en || '' };
+  var f = FALLBACK[key] || [key];
+  return { km: '', en: f[0] };
+}
+/* クメール語を大きく、英語を小さく並べる */
+function bi(key) {
+  var l = L(key);
+  return (l.km ? '<span class="km">' + RS.esc(l.km) + '</span>' : '') +
+         '<span class="en">' + RS.esc(l.en) + '</span>';
+}
+function enOnly(key) { return RS.esc(L(key).en); }
+
+/* ---------- 自分の下書き・送信済み（端末に覚える） ---------- */
+function drafts() { return me ? RS.store.get('drafts:' + me.id, {}) : {}; }
+function setDraft(qid, text) {
+  var d = drafts(); d[qid] = { text: text, at: Date.now() };
+  RS.store.set('drafts:' + me.id, d);
+}
+function submitted() { return me ? RS.store.get('sent:' + me.id, {}) : {}; }
+function setSubmitted(qid, text) {
+  var s = submitted(); s[qid] = text; RS.store.set('sent:' + me.id, s);
+}
+
+/* ---------- 送る順番待ち（電波がなくても溜めて、あとで送る） ---------- */
+var outbox = RS.store.get('outbox', []);
+var flushing = false, lastFail = false;
+function saveOutbox() { RS.store.set('outbox', outbox); }
+function enqueue(kind, body) {
+  if (kind === 'draft') {
+    /* 同じ問いの下書きは、いちばん新しいものだけ送ればよい */
+    outbox = outbox.filter(function (x) { return !(x.kind === 'draft' && x.body.user === body.user && x.body.qid === body.qid); });
+  }
+  outbox.push({ kind: kind, body: body });
+  saveOutbox();
+  showSave();
+  flush();
+}
+function flush() {
+  if (flushing || !outbox.length) { showSave(); return; }
+  flushing = true; showSave();
+  var item = outbox[0];
+  RS.post(item.kind === 'draft' ? 'saveDraft' : 'submit', item.body).then(function (j) {
+    /* 届いたら（エラーで受け取れない内容でも）順番待ちから外す */
+    outbox.shift(); saveOutbox();
+    lastFail = false; setOnline(true);
+    if (!j.ok) console.warn('server said', j);
+  }).catch(function () {
+    lastFail = true; setOnline(false);
+  }).then(function () {
+    flushing = false; showSave();
+    if (outbox.length && !lastFail) flush();
   });
 }
-run();
+setInterval(function () { if (outbox.length) { lastFail = false; flush(); } }, 4000);
+window.addEventListener('online', function () { lastFail = false; flush(); });
+
+function showSave() {
+  var el = document.getElementById('save');
+  if (!el) return;
+  var key = !outbox.length ? 'status.saved' : (lastFail || !navigator.onLine ? 'status.offline' : 'status.saving');
+  el.textContent = L(key).en;
+  el.className = 'save' + (key === 'status.offline' ? ' off' : '');
+}
+function setOnline(v) {
+  online = v;
+  var n = document.getElementById('net');
+  if (n) { n.textContent = v ? '' : '● Offline'; n.className = 'net' + (v ? '' : ' off'); }
+}
+
+/* ---------- 画面の上の部分 ---------- */
+function renderTop(n) {
+  var t = L('step' + n);
+  document.getElementById('stepbar').innerHTML =
+    '<div class="of">Step ' + n + ' of 8</div>' +
+    (t.km ? '<div class="title-km km">' + RS.esc(t.km) + '</div>' : '') +
+    '<div class="title-en">' + RS.esc(t.en) + '</div>';
+  document.getElementById('who').textContent = me && !picking ? (me.en + ' · ' + me.tec) : 'Reflection Session';
+}
+
+/* ---------- 振り分け ---------- */
+function render() {
+  if (!B) { document.getElementById('main').innerHTML = '<div class="empty">Loading…</div>'; return; }
+  if (picking || !me) { renderTop(1); return renderPick(); }
+  renderTop(step);
+  if (step <= 1) return renderWaiting();
+  if (step === 2) return renderWrite();
+  if (step === 3) return renderRead();
+  return renderNotYet();
+}
+
+/* ---------- 画面1：名前を選ぶ ---------- */
+function renderPick() {
+  var people = B.roster.filter(function (p) { return p.tec === pickTec; });
+  var h = '<div class="tecs">' + TECS.map(function (t) {
+    return '<button class="tec-' + t + (t === pickTec ? ' on' : '') + '" onclick="pickTec=\'' + t + '\';render()">' + t + '</button>';
+  }).join('') + '</div><div class="names">';
+  h += people.map(function (p) {
+    return '<button class="name tec-' + RS.esc(p.tec) + (p.id === pickId ? ' on' : '') + '" onclick="pickId=\'' + RS.esc(p.id) + '\';render()">' +
+      '<b>' + RS.esc(p.en) + (p.km ? ' <span class="km" style="font-size:20px">' + RS.esc(p.km) + '</span>' : '') + '</b>' +
+      '<small>' + RS.esc(p.tec) + (p.id === pickId ? ' · selected' : '') + '</small></button>';
+  }).join('');
+  if (!people.length) h += '<div class="empty">—</div>';
+  h += '</div><p class="note">' + enOnly('msg.sampleNames') + '</p>';
+  h += '<div class="bottom"><button class="btn primary" ' + (pickId ? '' : 'disabled') + ' onclick="choose()">' + bi('btn.next') + '</button></div>';
+  document.getElementById('main').innerHTML = h;
+}
+function choose() {
+  var p = B.roster.filter(function (x) { return x.id === pickId; })[0];
+  if (!p) return;
+  var changed = !me || me.id !== p.id;
+  me = p; picking = false;
+  RS.store.set('me', me);
+  if (changed) { qIdx = 0; RS.store.set('qIdx', 0); restoreMine(); }
+  render();
+}
+/* 別の端末で開き直したとき、サーバーにある自分の文を戻す */
+function restoreMine() {
+  RS.get('mine', { user: me.id }).then(function (j) {
+    if (!j.ok) return;
+    var d = drafts(), s = submitted(), changed = false;
+    Object.keys(j.drafts || {}).forEach(function (q) {
+      if (!d[q] || (d[q].at || 0) < (j.drafts[q].at || 0)) { d[q] = { text: j.drafts[q].text, at: j.drafts[q].at }; changed = true; }
+    });
+    Object.keys(j.submitted || {}).forEach(function (q) {
+      if (s[q] == null) { s[q] = j.submitted[q]; }
+      if (!d[q]) { d[q] = { text: j.submitted[q], at: 0 }; changed = true; }
+    });
+    RS.store.set('drafts:' + me.id, d); RS.store.set('sent:' + me.id, s);
+    if (changed && step === 2 && !isTyping()) render();
+  }).catch(function () {});
+}
+function isTyping() { var a = document.activeElement; return a && a.tagName === 'TEXTAREA'; }
+
+/* ---------- 名前を選んだあと、始まるまで ---------- */
+function renderWaiting() {
+  document.getElementById('main').innerHTML =
+    '<div class="card plain"><div class="q-km">' + RS.esc(L('msg.waiting').km) + '</div><div class="q-en">' + enOnly('msg.waiting') + '</div></div>' +
+    '<div class="bottom"><button class="btn" onclick="picking=true;pickId=me.id;pickTec=me.tec;render()">' + bi('btn.changeName') + '</button></div>';
+}
+
+/* ---------- 画面2：振り返りを書く ---------- */
+var draftTimer = null;
+function renderWrite() {
+  var qs = B.questions;
+  if (!qs.length) { document.getElementById('main').innerHTML = '<div class="empty">—</div>'; return; }
+  if (qIdx >= qs.length) qIdx = qs.length - 1;
+  var q = qs[qIdx], d = drafts(), last = qIdx === qs.length - 1;
+  var tabs = '<div class="qtabs">' + qs.map(function (x, i) {
+    var has = d[x.qid] && String(d[x.qid].text).trim();
+    return '<button class="' + (i === qIdx ? 'cur' : (has ? 'done' : '')) + '" onclick="goQ(' + i + ')">' + RS.esc(x.qid.replace('Q', '')) + '</button>';
+  }).join('') + '</div>';
+  var tag = q.required ? '<span class="tag req">' + enOnly('label.required') + '</span>' : '<span class="tag">' + enOnly('label.optional') + '</span>';
+  var nextQ = qs[qIdx + 1];
+  var nextLabel = last ? bi('btn.submit')
+    : '<span class="km">' + RS.esc(L('btn.next').km) + '</span><span class="en">' + enOnly('btn.next') + ' · ' + RS.esc(nextQ.qid) + '</span>';
+  document.getElementById('main').innerHTML = tabs +
+    '<div class="q-km">' + RS.esc(q.km || q.en) + '</div>' +
+    '<div class="q-en">' + RS.esc(q.en) + tag + '</div>' +
+    (q.hintKm || q.hintEn ? '<div class="q-hint">' + (q.hintKm ? '<span class="km">' + RS.esc(q.hintKm) + '</span><br>' : '') + RS.esc(q.hintEn || '') + '</div>' : '') +
+    '<textarea class="write tec-' + RS.esc(me.tec) + '" id="ta" lang="km">' + RS.esc(d[q.qid] ? d[q.qid].text : '') + '</textarea>' +
+    '<div class="under"><span>' + enOnly('label.writeLang') + '</span><span id="save" class="save"></span></div>' +
+    '<div id="msg"></div>' +
+    '<div class="bottom">' +
+      (qIdx > 0 ? '<button class="btn back" onclick="goQ(' + (qIdx - 1) + ')">' + bi('btn.back') + '</button>' : '') +
+      '<button class="btn primary" onclick="' + (last ? 'finish()' : 'goQ(' + (qIdx + 1) + ')') + '">' + nextLabel + '</button>' +
+    '</div>';
+  var ta = document.getElementById('ta');
+  ta.addEventListener('input', function () {
+    setDraft(q.qid, ta.value);
+    clearTimeout(draftTimer);
+    var el = document.getElementById('save'); if (el) { el.textContent = L('status.saving').en; el.className = 'save'; }
+    draftTimer = setTimeout(function () { enqueue('draft', { user: me.id, qid: q.qid, text: ta.value }); }, 1500);
+  });
+  showSave();
+}
+/* 問いを移るとき、いま書いた問いを送信する */
+function goQ(i) {
+  submitIfChanged(B.questions[qIdx].qid);
+  qIdx = i; RS.store.set('qIdx', i);
+  render(); window.scrollTo(0, 0);
+}
+function submitIfChanged(qid) {
+  var d = drafts()[qid], text = d ? String(d.text) : '';
+  if (text.trim() === String(submitted()[qid] || '').trim()) return false;
+  clearTimeout(draftTimer);
+  setSubmitted(qid, text);
+  enqueue('submit', { user: me.id, qid: qid, text: text, id: uid() });
+  return true;
+}
+function submitAll() { B.questions.forEach(function (q) { submitIfChanged(q.qid); }); }
+function finish() {
+  submitAll();
+  var d = drafts();
+  var missing = B.questions.filter(function (q) { return q.required && !(d[q.qid] && String(d[q.qid].text).trim()); });
+  var el = document.getElementById('msg');
+  el.innerHTML = '<div class="card plain" style="margin-top:12px">' +
+    (missing.length
+      ? '<div class="ng">' + enOnly('msg.missing') + '</div><div class="qtabs" style="margin:10px 0 0">' +
+        missing.map(function (q) { return '<button onclick="goQ(' + B.questions.indexOf(q) + ')">' + RS.esc(q.qid.replace('Q', '')) + '</button>'; }).join('') + '</div>'
+      : '<div class="ok">✓ ' + enOnly('status.submitted') + '</div>') + '</div>';
+}
+function uid() {
+  return 'A' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+}
+
+/* ---------- 画面3：他者の回答を読む ---------- */
+function readTabs() {
+  var has = {}; B.questions.forEach(function (q) { has[q.qid] = q; });
+  var t = [];
+  ['Q1', 'Q2', 'Q3'].forEach(function (k) { if (has[k]) t.push(k); });
+  if (has.Q4 || has.Q5) t.push('Q45');
+  if (has.Q6) t.push('Q6');
+  return t;
+}
+function renderRead() {
+  var tabs = readTabs();
+  if (tabs.indexOf(readTab) < 0) readTab = tabs[0];
+  var h = '<div class="qtabs">' + tabs.map(function (k) {
+    return '<button class="' + (k === readTab ? 'cur' : '') + '" onclick="readTab=\'' + k + '\';RS.store.set(\'readTab\',readTab);render()">' +
+      (k === 'Q45' ? '4·5' : k.replace('Q', '')) + '</button>';
+  }).join('') + '</div>';
+  var q = B.questions.filter(function (x) { return x.qid === (readTab === 'Q45' ? 'Q4' : readTab); })[0];
+  if (q) h += '<div class="q-km" style="font-size:20px">' + RS.esc(q.km || q.en) + '</div><div class="q-en" style="margin-bottom:14px">' + RS.esc(q.en) + '</div>';
+  h += '<div id="list">' + listHtml() + '</div>';
+  document.getElementById('main').innerHTML = h;
+  if (!answers) loadAnswers();
+}
+function textPair(a) {
+  /* 大きく：クメール語、小さく：英語。翻訳できなかったときは原文だけ */
+  if (!a) return '';
+  var big = a.km || a.orig, small = a.en || '';
+  if (a.lang === 'en' && !a.km) { big = a.orig; small = ''; }
+  if (small === big) small = '';
+  return '<div class="big">' + RS.esc(big) + '</div>' + (small ? '<div class="small">' + RS.esc(small) + '</div>' : '');
+}
+function listHtml() {
+  if (!answers) return '<div class="empty">Loading…</div>';
+  var items = answers.filter(function (a) { return a.qid === readTab; });
+  if (!items.length) return '<div class="empty">' + enOnly('msg.noAnswers') + '</div>';
+  return items.map(function (a) {
+    var meta = RS.esc(a.tec) + (a.mine ? ' · ' + enOnly('label.you') : '');
+    var body = a.qid === 'Q45'
+      ? (a.q4 ? '<div class="part"><div class="meta">Q4</div>' + textPair(a.q4) + '</div>' : '') +
+        (a.q5 ? '<div class="part"><div class="meta">Q5</div>' + textPair(a.q5) + '</div>' : '')
+      : textPair(a);
+    return '<div class="acard tec-' + RS.esc(a.tec) + (a.mine ? ' mine' : '') + '"><div class="meta">' + meta + '</div>' + body + '</div>';
+  }).join('');
+}
+function loadAnswers() {
+  RS.get('answers', { user: me.id }).then(function (j) {
+    if (!j.ok) return;
+    var before = JSON.stringify(answers);
+    answers = j.answers;
+    var el = document.getElementById('list');
+    if (el && JSON.stringify(answers) !== before) el.innerHTML = listHtml();
+  }).catch(function () {});
+}
+setInterval(function () { if (step === 3 && me && !picking) loadAnswers(); }, 10000);
+
+/* ---------- まだ作っていないステップ ---------- */
+function renderNotYet() {
+  document.getElementById('main').innerHTML =
+    '<div class="card plain"><div class="q-km">' + RS.esc(L('msg.notYet').km) + '</div><div class="q-en">' + enOnly('msg.notYet') + '</div></div>';
+}
+
+/* ---------- 全員の画面をそろえる（3秒ごとに、いまのステップを読む） ---------- */
+function poll() {
+  RS.get('state').then(function (j) {
+    setOnline(true);
+    if (!j.ok) return;
+    var s = j.state.step;
+    if (s !== step) {
+      var prev = step;
+      step = s; RS.store.set('step', s);
+      /* 書く時間が終わったら、まだ送っていない文をまとめて送る */
+      if (prev === 2 && s > 2 && me) submitAll();
+      if (s === 3) answers = null;
+      render();
+      window.scrollTo(0, 0);
+    }
+  }).catch(function () { setOnline(false); });
+}
+
+/* ---------- 開いたとき ---------- */
+render();
+RS.get('boot').then(function (j) {
+  if (!j.ok) throw new Error(j.error);
+  B = j; RS.store.set('boot', j);
+  /* 名簿から外れた人は選び直し */
+  if (me && !B.roster.some(function (p) { return p.id === me.id; })) { me = null; picking = true; RS.store.del('me'); }
+  if (!isTyping()) render();
+  if (me) restoreMine();
+}).catch(function () { setOnline(false); render(); });
+poll();
+setInterval(poll, (RS.cfg.pollSec || 3) * 1000);
+flush();
 </script>
 </body>
 </html>

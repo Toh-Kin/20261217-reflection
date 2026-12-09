@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reflection Admin</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=Noto+Sans+JP:wght@400;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+<style>
+  body { font-family: "Inter", "Noto Sans JP", sans-serif; }
+  .steps { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 14px 0; }
+  .steps .btn.on { background: var(--chalk); color: #2a2f2d; font-weight: 700; }
+  input[type=password] { width: 100%; min-height: 48px; padding: 10px 14px; border-radius: 12px; border: 1.5px solid var(--line); background: var(--board-2); color: var(--chalk); font: inherit; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="topline"><span>運営画面（仮）· Reflection Session</span><span id="net"></span></div>
+  <div class="stepbar">
+    <div class="of">第1段階の動作確認用</div>
+    <div class="title-km" style="font-family:'Noto Sans JP';font-size:26px">ステップの切り替え（仮）</div>
+    <div class="title-en">本物のKin画面（集計・タイマーなど）は、第2段階で作ります。</div>
+  </div>
+
+  <div class="card plain">
+    <div>いまのステップ: <b id="cur" style="font-size:26px">…</b></div>
+    <div class="steps" id="steps"></div>
+    <div style="margin-top:6px">合言葉（ADMIN_PASS）</div>
+    <input type="password" id="pass" autocomplete="current-password" placeholder="合言葉">
+    <div id="res" class="muted" style="margin-top:10px"></div>
+  </div>
+</div>
+
+<script src="config.js"></script>
+<script src="common.js"></script>
+<script>
+var NAMES = ['名前を選ぶ', '振り返りを書く', '他者の回答を読む', '他者から学ぶ', '他者との議論', 'TEC計画', '個人の次の一歩', 'チェックアウト'];
+var cur = 0;
+/* 合言葉は、このタブを閉じるまでだけ覚える */
+try { document.getElementById('pass').value = sessionStorage.getItem('rs.pass') || ''; } catch (e) {}
+
+function draw() {
+  document.getElementById('cur').textContent = cur ? cur + '　' + NAMES[cur - 1] : '…';
+  document.getElementById('steps').innerHTML = NAMES.map(function (n, i) {
+    return '<button class="btn' + (cur === i + 1 ? ' on' : '') + '" onclick="go(' + (i + 1) + ')">' + (i + 1) + '<br><small>' + n + '</small></button>';
+  }).join('');
+}
+function go(n) {
+  var pass = document.getElementById('pass').value;
+  var res = document.getElementById('res');
+  if (!pass) { res.innerHTML = '<span class="ng">合言葉を入れてください</span>'; return; }
+  res.textContent = '切り替えています…';
+  RS.post('setStep', { pass: pass, step: n }).then(function (j) {
+    if (j.ok) {
+      try { sessionStorage.setItem('rs.pass', pass); } catch (e) {}
+      cur = j.step; draw();
+      res.innerHTML = '<span class="ok">✓ ステップ ' + j.step + ' に切り替えました（参加者の画面は3秒ほどで変わります）</span>';
+    } else {
+      res.innerHTML = '<span class="ng">✗ ' + RS.esc(j.error) + '</span>';
+    }
+  }).catch(function (e) { res.innerHTML = '<span class="ng">✗ つながりません: ' + RS.esc(e.message) + '</span>'; });
+}
+function poll() {
+  RS.get('state').then(function (j) {
+    document.getElementById('net').textContent = '';
+    if (j.ok && j.state.step !== cur) { cur = j.state.step; draw(); }
+  }).catch(function () { document.getElementById('net').textContent = '● Offline'; });
+}
+draw(); poll(); setInterval(poll, 3000);
+</script>
+</body>
+</html>
