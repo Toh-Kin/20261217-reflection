@@ -1,0 +1,50 @@
+/* Reflection Session — 黒板風の共通スタイル */
+:root {
+  --board: #2a2f2d;
+  --board-2: #333937;
+  --chalk: #EDEBE3;
+  --chalk-dim: #b9b7ae;
+  --line: #5c625f;
+  --ptec: #FFF1B8;  --ptec-ink: #4a3b00;
+  --btec: #D3EAF8;  --btec-ink: #0d3550;
+  --kctec: #D5EDCE; --kctec-ink: #1d4314;
+  --radius: 16px;
+  --tap: 44px;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--board); color: var(--chalk); }
+body {
+  font-family: "Inter", "Noto Sans Khmer", "Noto Sans JP", system-ui, sans-serif;
+  font-size: 18px; line-height: 1.5;
+  -webkit-text-size-adjust: 100%;
+}
+.km { font-family: "Noto Sans Khmer", "Inter", sans-serif; }
+.wrap { max-width: 760px; margin: 0 auto; padding: 16px; }
+
+/* いまのステップの帯 */
+.stepbar {
+  background: var(--chalk); color: #2a2f2d; border-radius: var(--radius);
+  padding: 16px 20px; margin: 12px 0 16px;
+}
+.stepbar .of { font-size: 15px; color: #555; }
+.stepbar .title-km { font-size: 30px; font-weight: 700; line-height: 1.35; }
+.stepbar .title-en { font-size: 17px; color: #555; }
+
+.topline { display: flex; justify-content: space-between; align-items: center; color: var(--chalk-dim); font-size: 15px; }
+
+.btn {
+  min-height: var(--tap); min-width: var(--tap); padding: 12px 20px;
+  border-radius: var(--radius); border: 1.5px solid var(--line);
+  background: transparent; color: var(--chalk); font: inherit; cursor: pointer;
+}
+.btn.primary { background: var(--chalk); color: #2a2f2d; border-color: var(--chalk); }
+
+.card { border-radius: var(--radius); padding: 16px 20px; margin: 10px 0; }
+.card.PTEC  { background: var(--ptec);  color: var(--ptec-ink); }
+.card.BTEC  { background: var(--btec);  color: var(--btec-ink); }
+.card.KCTEC { background: var(--kctec); color: var(--kctec-ink); }
+.card.plain { background: var(--board-2); border: 1px solid var(--line); }
+
+.muted { color: var(--chalk-dim); }
+.ok { color: #a8e39a; }
+.ng { color: #ffb4a8; }

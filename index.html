@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="km">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reflection Session</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=Noto+Sans+Khmer:wght@400;600;700&family=Noto+Sans+JP:wght@400;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="wrap">
+  <div class="topline"><span>Reflection Session</span><span>17 Dec 2026</span></div>
+
+  <div class="stepbar">
+    <div class="of">Step 0 · 接続テスト</div>
+    <div class="title-km km">ការសាកល្បង</div>
+    <div class="title-en">Connection test（第0段階：まだ空のアプリです）</div>
+  </div>
+
+  <div id="out" class="card plain">確認しています…</div>
+  <div id="preview"></div>
+
+  <p class="muted" style="font-size:14px">
+    このページは、Apps Script とスプシにつながるかを確かめるためのものです。
+    第1段階で、名前を選ぶ画面に置き換わります。
+  </p>
+  <button class="btn" onclick="run()">もう一度たしかめる</button>
+</div>
+
+<script src="config.js"></script>
+<script src="common.js"></script>
+<script>
+function line(ok, text) {
+  return '<div class="' + (ok ? 'ok' : 'ng') + '">' + (ok ? '✓ ' : '✗ ') + RS.esc(text) + '</div>';
+}
+function run() {
+  var out = document.getElementById('out');
+  var pv = document.getElementById('preview');
+  out.innerHTML = '確認しています…';
+  pv.innerHTML = '';
+  Promise.all([RS.get('check'), RS.get('boot')]).then(function (r) {
+    var c = r[0], b = r[1];
+    var h = '';
+    h += line(true, 'Apps Script につながりました（' + c.version + '）');
+    h += line(c.missingTabs && c.missingTabs.length === 0,
+      c.missingTabs && c.missingTabs.length ? 'スプシに足りないタブ: ' + c.missingTabs.join('、') : 'スプシのタブはそろっています');
+    h += line(c.adminPassIsSet, c.adminPassIsSet ? '合言葉（ADMIN_PASS）が入っています' : '合言葉（ADMIN_PASS）がまだ入っていません');
+    h += '<div class="muted">テストモード（チェック前の文言も表示）: ' + (c.testMode ? 'オン' : 'オフ') + '</div>';
+    if (b.ok) {
+      h += line(true, '参加者 ' + b.roster.length + '名、問い ' + b.questions.length + '件、文言 ' + Object.keys(b.labels).length + '件を読み込みました');
+      var lag = Math.round(Math.abs(RS.serverNow() - Date.now()) / 1000);
+      h += '<div class="muted">この端末とサーバーの時計のずれ: 約' + lag + '秒（タイマーは自動で補正します）</div>';
+    } else {
+      h += line(false, '読み込みでエラー: ' + b.error);
+    }
+    out.innerHTML = h;
+
+    /* 文字の見え方の確認：最初の問いと、TECの色 */
+    if (b.ok && b.questions.length) {
+      var q = b.questions[0];
+      pv.innerHTML =
+        '<div class="card KCTEC"><div style="font-size:14px">' + RS.esc(q.qid) + ' の見え方</div>' +
+        '<div class="km" style="font-size:24px;font-weight:600">' + RS.esc(q.km) + '</div>' +
+        '<div style="font-size:15px;opacity:.8">' + RS.esc(q.en) + '</div></div>' +
+        '<div class="card PTEC">PTEC</div><div class="card BTEC">BTEC</div>';
+    } else if (b.ok) {
+      pv.innerHTML = '<div class="card plain muted">表示できる問いがありません。テストモードをオンにするか、「問い」タブの native_checked を TRUE にしてください。</div>';
+    }
+  }).catch(function (e) {
+    out.innerHTML = line(false, 'つながりません: ' + e.message) +
+      '<div class="muted">config.js の URL と、Apps Script の公開設定（アクセスできるユーザー：全員）を確かめてください。</div>';
+  });
+}
+run();
+</script>
+</body>
+</html>
