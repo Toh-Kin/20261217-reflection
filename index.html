@@ -26,7 +26,7 @@
 <script src="common.js"></script>
 <script>
 /* ================================================================
-   参加者の画面（A：名前を選んで書く、B：読む・👍、D：議論メモ、E：TEC計画、F：個人カード、残り時間）
+   参加者の画面（A：名前を選んで書く、B：読む・👍、C：👍の多い回答、D：議論メモ、E：TEC計画、F：個人カード、G：チェックアウト、残り時間）
    ================================================================ */
 var B = RS.store.get('boot', null);       /* 名簿・問い・文言（前回の分を先に使う） */
 var me = RS.store.get('me', null);        /* 自分の名前（端末が覚える） */
@@ -67,7 +67,8 @@ var FALLBACK = {
   'label.ourQ13': ["Our TEC's answers to Q1–Q3"], 'label.ourQ45': ["Our TEC's answers to Q4–Q5"],
   'label.popular': ['Answers many people want to hear more about'],
   'card.what': ['What will I do?'], 'card.when': ['From when?'], 'card.template': ['I will [1], starting from [2].'],
-  'label.myQ45': ['My answers to Q4–Q5'], 'label.myLikes': ['Answers I liked'], 'label.ourPlan': ['Our TEC plan']
+  'label.myQ45': ['My answers to Q4–Q5'], 'label.myLikes': ['Answers I liked'], 'label.ourPlan': ['Our TEC plan'],
+  'label.everyone': ["Everyone's next steps"]
 };
 
 /* ---------- 文言 ---------- */
@@ -188,6 +189,8 @@ function render() {
   if (step === 4) return renderDiscuss();
   if (step === 5) return renderPlan();
   if (step === 6) return renderCard();
+  if (step === 3) return renderLearn();
+  if (step === 7) return renderCheckout();
   return renderNotYet();
 }
 
@@ -632,6 +635,75 @@ function renderCard() {
   wireText();
 }
 
+/* ---------- C・G：みんなの分（👍 の多い回答、個人カード） ---------- */
+var W = RS.store.get('wall', null);
+var wallLoading = false;
+function loadWall() {
+  if (wallLoading) return;
+  wallLoading = true;
+  RS.get('wall').then(function (j) {
+    if (!j.ok) return;
+    delete j.state; delete j.serverNow;
+    var before = JSON.stringify(W);
+    W = j; RS.store.set('wall', j);
+    if (JSON.stringify(W) !== before && (step === 3 || step === 7) && me && !picking) render();
+  }).catch(function () {}).then(function () { wallLoading = false; });
+}
+setInterval(function () { if (me && !picking && (step === 3 || step === 7)) loadWall(); }, 5000);
+
+/* C：他者から学ぶ（👍 の多い回答。名前は出さない） */
+function renderLearn() {
+  if (!W) { loadWall(); document.getElementById('main').innerHTML = '<div class="empty">Loading…</div>'; return; }
+  var h = head('label.popular');
+  if (!W.popular.length) h += '<div class="empty">' + enOnly('msg.noAnswers') + '</div>';
+  h += W.popular.map(function (a) {
+    return '<div class="acard tec-' + RS.esc(a.tec) + '"><div class="meta"><b>👍 ' + a.n + '</b> · ' + RS.esc(a.tec) + ' · ' + RS.esc(a.qid) + '</div>' + textPair(a) + '</div>';
+  }).join('');
+  document.getElementById('main').innerHTML = h;
+}
+
+/* 個人カードの文（「私は、〜を、〜から始めます。」の形）。翻訳がまだなら原文で */
+function cardSide(it, lang) {
+  if (!it || !String(it.text).trim()) return '…';
+  var ok = it.st === 'ok' || it.st === 'partial';
+  return (ok && it[lang]) || it.text;
+}
+function cardLines(c) {
+  var out = {};
+  ['km', 'en'].forEach(function (lg) {
+    var tpl = L('card.template')[lg] || '';
+    out[lg] = tpl.indexOf('[1]') >= 0 && tpl.indexOf('[2]') >= 0
+      ? tpl.replace('[1]', cardSide(c.what, lg)).replace('[2]', cardSide(c.when, lg)) : '';
+  });
+  if (out.km === out.en) out.en = '';
+  return out;
+}
+function cardHtml(c, big) {
+  var t = cardLines(c);
+  return '<div class="acard ccard tec-' + RS.esc(c.tec) + (big ? ' preview' : '') + '">' +
+    (t.km ? '<div class="big">' + RS.esc(t.km) + '</div>' : '') + (t.en ? '<div class="small">' + RS.esc(t.en) + '</div>' : '') +
+    '<div class="cname">' + RS.esc(c.nameKm ? c.nameKm + ' · ' + c.name : c.name) + ' · ' + RS.esc(c.tec) + '</div></div>';
+}
+
+/* G：チェックアウト（自分のカードを大きく、その下にみんなのカード） */
+function renderCheckout() {
+  if (!W) { loadWall(); document.getElementById('main').innerHTML = '<div class="empty">Loading…</div>'; return; }
+  var mine = W.cards.filter(function (c) { return c.user === me.id; })[0];
+  /* まだサーバーに届いていなくても、自分の端末の文で出す */
+  if (!mine) {
+    var tw = curText('card', 'what'), tn = curText('card', 'when');
+    if (tw.trim() || tn.trim()) mine = { user: me.id, tec: me.tec, name: me.en, nameKm: me.km, what: { text: tw }, when: { text: tn } };
+  }
+  var h = head('step6') + (mine ? cardHtml(mine, true) : '<div class="empty">' + enOnly('msg.emptyYet') + '</div>');
+  var others = W.cards.filter(function (c) { return c.user !== me.id; });
+  h += head('label.everyone');
+  if (!others.length) h += '<div class="empty">' + enOnly('msg.emptyYet') + '</div>';
+  TECS.forEach(function (tec) {
+    others.filter(function (c) { return c.tec === tec; }).forEach(function (c) { h += cardHtml(c, false); });
+  });
+  document.getElementById('main').innerHTML = h;
+}
+
 /* ---------- まだ作っていないステップ ---------- */
 function renderNotYet() {
   document.getElementById('main').innerHTML =
@@ -659,6 +731,7 @@ function poll() {
       if (KIND_OF_STEP[prev] && me && BD) translateAll(KIND_OF_STEP[prev]);
       if (s === 2) answers = null;
       if (s >= 4 && s <= 6 && me) loadBoard();
+      if (s === 3 || s === 7) loadWall();
       render();
       window.scrollTo(0, 0);
     }
@@ -688,6 +761,7 @@ RS.get('boot').then(function (j) {
   if (!isTyping()) render();
   if (me) restoreMine();
   if (me && step >= 4 && step <= 6) loadBoard();
+  if (me && (step === 3 || step === 7)) loadWall();
 }).catch(function () { setOnline(false); render(); });
 poll();
 setInterval(poll, (RS.cfg.pollSec || 3) * 1000);

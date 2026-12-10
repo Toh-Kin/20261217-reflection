@@ -62,6 +62,20 @@
   .ttxt { font-size: 15px; line-height: 1.5; white-space: pre-wrap; }
   .tcol .muted, .lcard .muted { color: inherit; opacity: .55; }
   .orig { font-size: 12px; opacity: .75; white-space: pre-wrap; }
+  .tools { display: flex; gap: 8px; flex-wrap: wrap; margin: 0 0 12px; }
+  .tools a.btn { text-decoration: none; display: inline-flex; align-items: center; }
+  .closing h2.big { font-size: 20px; color: var(--chalk); margin: 18px 0 10px; }
+  .closing .qhead { font-size: 15px; font-weight: 700; margin: 14px 0 6px; }
+  .ccard .cl { font-size: 17px; line-height: 1.6; white-space: pre-wrap; }
+  .ccard .cn { font-size: 12px; opacity: .7; margin-top: 4px; }
+  /* 印刷するときは白い紙に */
+  @media print {
+    body, html { background: #fff !important; color: #000 !important; }
+    .head, .noprint { display: none !important; }
+    .panel { background: #fff !important; border-color: #bbb !important; break-inside: avoid; }
+    .lcard, .tcol { break-inside: avoid; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    .closing h2.big { color: #000; }
+  }
 </style>
 </head>
 <body>
@@ -130,7 +144,12 @@ var T = {
   tecTexts:   ['議論メモとTEC計画', 'Discussion notes and TEC plans'],
   cards:      ['個人カード', 'Personal cards'],
   notYet:     ['まだありません', 'Nothing yet'],
-  pending:    ['翻訳待ち', 'not translated yet']
+  pending:    ['翻訳待ち', 'not translated yet'],
+  openScreen: ['投影画面を開く', 'Open projector screen'],
+  closing:    ['締めくくり一覧', 'Closing summary'],
+  back:       ['◀ 運営画面に戻る', '◀ Back'],
+  print:      ['印刷する', 'Print'],
+  topLikes:   ['👍 の多い回答', 'Most liked answers']
 };
 /* 参加者の画面と同じ見出し（スプシの「文言」から。なければここ） */
 var LABEL_FALLBACK = {
@@ -138,7 +157,8 @@ var LABEL_FALLBACK = {
   'plan.cont': ['続ける', 'Continue'], 'plan.exp': ['広げる', 'Expand'], 'plan.start': ['始める', 'Start'],
   'plan.support': ['支援が必要なこと', 'Support we need'],
   'plan.what': ['何を', 'What'], 'plan.how': ['どのように', 'How'], 'plan.who': ['誰に', 'To whom'],
-  'card.what': ['何をするか', 'What'], 'card.when': ['いつから', 'From when']
+  'card.what': ['何をするか', 'What'], 'card.when': ['いつから', 'From when'],
+  'card.template': ['I will [1], starting from [2].', 'I will [1], starting from [2].']
 };
 function lab(key) {
   var l = B && B.labels && B.labels[key];
@@ -185,7 +205,10 @@ function render() {
   if (denied && KEY) { app.innerHTML = '<div class="panel ng">' + t('badLink') + '</div>'; return; }
   if (!KEY && (!pass || denied)) { app.innerHTML = loginHtml(); return; }
   if (!D) { app.innerHTML = '<div class="empty">Loading…</div>'; return; }
+  if (view === 'closing') { app.innerHTML = closingHtml(); return; }
   app.innerHTML =
+    '<div class="tools"><a class="btn" href="screen.html" target="_blank" rel="noopener">📽 ' + t('openScreen') + '</a>' +
+    '<button class="btn" onclick="setView(\'closing\')">📋 ' + t('closing') + '</button></div>' +
     '<div class="ctrl">' + stepHtml() + timerHtml() + '</div>' +
     '<div class="msg" id="msg">' + msgText + '</div>' +
     '<div class="panel" style="margin-top:6px">' + discussionHtml() + '</div>' +
@@ -196,6 +219,50 @@ function render() {
   tick();
 }
 function setLang(l) { lang = l; RS.store.set('adminLang', l); render(); }
+var view = location.hash === '#closing' ? 'closing' : 'main';
+function setView(v) { view = v; history.replaceState(null, '', v === 'closing' ? '#closing' : location.pathname + location.search); render(); window.scrollTo(0, 0); }
+
+/* ---------- 締めくくり一覧（👍 の多い回答・TEC計画・個人カード。印刷できる） ---------- */
+function cardLineAdmin(c) {
+  /* 「私は、〜を、〜から始めます。」の形。日本語はスプシの文言（ja）の型があれば使う */
+  var lb = B && B.labels && B.labels['card.template'];
+  var tpl = (lb && lb[lang]) || (lb && lb.en) || 'I will [1], starting from [2].';
+  if (tpl.indexOf('[1]') < 0 || tpl.indexOf('[2]') < 0) tpl = (lb && lb.en) || 'I will [1], starting from [2].';
+  return tpl.replace('[1]', itemText(c.what) || '…').replace('[2]', itemText(c.when) || '…');
+}
+function closingHtml() {
+  var h = '<div class="tools noprint"><button class="btn" onclick="setView(\'main\')">' + t('back') + '</button>' +
+    '<button class="btn primary" onclick="window.print()">🖨 ' + t('print') + '</button></div><div class="closing">';
+  h += '<h2 class="big">' + t('topLikes') + '</h2>';
+  ['Q1', 'Q2', 'Q3', 'Q6'].forEach(function (q) {
+    var list = D.cards.filter(function (c) { return c.qid === q && c.likers.length; })
+      .sort(function (a, b) { return b.likers.length - a.likers.length; }).slice(0, 5);
+    if (!list.length) return;
+    h += '<div class="qhead">' + q + '. ' + RS.esc(qText(q)) + '</div>' + list.map(function (c) {
+      var txt = cardText(c);
+      return '<div class="lcard tec-' + RS.esc(c.tec) + '"><div class="n">' + c.likers.length + '<small>👍</small></div><div>' +
+        '<div class="who">' + RS.esc(personName(c.user)) + ' · ' + RS.esc(c.tec) + '</div><div class="txt">' + RS.esc(txt) + '</div>' +
+        (c.orig && c.orig !== txt ? '<div class="orig">' + t('original') + ': ' + RS.esc(c.orig) + '</div>' : '') + '</div></div>';
+    }).join('');
+  });
+  h += '<div class="panel" style="margin-top:18px">' + tecTextsHtml() + '</div>';
+  var tx = (D.texts && D.texts.card) || {}, any = false;
+  var ch = '<h2>' + t('cards') + '</h2><div class="tecgrid">';
+  ['PTEC', 'BTEC', 'KCTEC'].forEach(function (tec) {
+    ch += '<div>';
+    D.people.filter(function (p) { return p.tec === tec; }).forEach(function (p) {
+      var c = tx[p.id] || {};
+      if (!itemText(c.what) && !itemText(c.when)) return;
+      any = true;
+      ch += '<div class="lcard ccard tec-' + tec + '" style="grid-template-columns:1fr"><div><div class="cl">' + RS.esc(cardLineAdmin(c)) + '</div>' +
+        '<div class="cn">' + RS.esc(personName(p.id)) + ' · ' + tec + '</div></div></div>';
+    });
+    ch += '</div>';
+  });
+  ch += '</div>';
+  h += '<div class="panel" style="margin-top:14px;margin-bottom:30px">' + (any ? ch : '<h2>' + t('cards') + '</h2><div class="empty">' + t('notYet') + '</div>') + '</div>';
+  return h + '</div>';
+}
 
 function loginHtml() {
   return '<div class="panel"><h2>' + t('pass') + ' (ADMIN_PASS)</h2>' +

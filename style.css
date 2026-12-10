@@ -184,3 +184,7 @@ details.mats[open] summary { margin-bottom: 8px; }
 .acard.mat .big { font-size: 16px; }
 .acard.preview { margin-top: 16px; }
 .acard.preview .big { font-size: 20px; }
+
+/* ===== 第4段階：C・G ===== */
+.acard.ccard .cname { font-size: 12px; opacity: .7; margin-top: 6px; }
+.acard.ccard.preview .cname { font-size: 13px; }

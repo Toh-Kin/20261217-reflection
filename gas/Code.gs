@@ -6,7 +6,7 @@
      ADMIN_PASS という名前で入れます（手順書を参照）。
    ===================================================================== */
 
-var APP_VERSION = 'v0.5（第3段階）';
+var APP_VERSION = 'v0.6（第4段階）';
 
 /* 議論メモ・TEC計画・個人カードの欄 */
 var TEXT_FIELDS = {
@@ -49,6 +49,7 @@ function doGet(e) {
       case 'answers': return json_(answers_(p.user));
       case 'mine':    return json_(mine_(p.user));
       case 'board':   return json_(board_(p.user));
+      case 'wall':    return json_(wall_(p.who === '1'));
       case 'ping':
       default:        return json_({ ok: true, version: APP_VERSION });
     }
@@ -423,6 +424,42 @@ function board_(user) {
       myLiked: all.filter(function (a) { return mine.indexOf(a.cid) >= 0; }).map(item)
     }
   };
+}
+
+/* C・G と投影画面に出すもの（合言葉なし。5秒ごとに読まれるので3秒だけ覚えておく）
+   - popular：問い1〜3で 👍 の多い回答（多い順、最大10）。名前は who=1（投影画面）のときだけ
+   - cards：個人カード（チェックアウトなので名前つき） */
+function wall_(who) {
+  var cache = CacheService.getScriptCache();
+  var key = 'wall' + (who ? '1' : '0');
+  var hit = cache.get(key);
+  if (hit) { var o = JSON.parse(hit); o.state = state_(); return o; }
+  var people = participants_(), byId = {};
+  people.forEach(function (p) { byId[p.user_id] = p; });
+  var count = {};
+  likesLatest_().forEach(function (l) { count[l.answer_id] = (count[l.answer_id] || 0) + 1; });
+  var popular = latestAnswers_()
+    .filter(function (a) { return likeGroup_(a.qid) === 'C' && count[a.cid] && String(a.text_original).trim(); })
+    .sort(function (x, y) { return count[y.cid] - count[x.cid]; })
+    .slice(0, 10)
+    .map(function (a) {
+      var o = { id: a.cid, qid: a.qid, tec: a.tec, orig: a.text_original, en: a.text_en, km: a.text_km, lang: a.lang, n: count[a.cid] };
+      if (who) { var p = byId[a.user_id] || {}; o.name = p.name_en || ''; o.nameKm = p.name_km || ''; }
+      return o;
+    });
+  var tx = textsAll_().card || {};
+  var cards = [];
+  people.forEach(function (p) {
+    var c = tx[p.user_id];
+    if (!c) return;
+    var w = c.what || {}, n = c.when || {};
+    if (!String(w.text || '').trim() && !String(n.text || '').trim()) return;
+    cards.push({ user: p.user_id, tec: p.tec, name: p.name_en, nameKm: p.name_km, what: c.what || null, when: c.when || null });
+  });
+  var out = { ok: true, popular: popular, cards: cards };
+  try { cache.put(key, JSON.stringify(out), 3); } catch (e) {}
+  out.state = state_();
+  return out;
 }
 
 /* ---------- Kin画面・閲覧用リンク ---------- */
