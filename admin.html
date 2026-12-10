@@ -6,69 +6,334 @@
 <title>Reflection Admin</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=Noto+Sans+JP:wght@400;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=Noto+Sans+JP:wght@400;700&family=Noto+Sans+Khmer:wght@400;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="style.css">
 <style>
-  body { font-family: "Inter", "Noto Sans JP", sans-serif; }
-  .steps { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 14px 0; }
-  .steps .btn.on { background: var(--chalk); color: #2a2f2d; font-weight: 700; }
-  input[type=password] { width: 100%; min-height: 48px; padding: 10px 14px; border-radius: 12px; border: 1.5px solid var(--line); background: var(--board-2); color: var(--chalk); font: inherit; }
+  body { font-family: "Inter", "Noto Sans JP", "Noto Sans Khmer", sans-serif; }
+  .wrap { max-width: 1100px; }
+  .head { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin: 4px 0 10px; }
+  .head h1 { font-size: 20px; margin: 0; }
+  .badge { font-size: 13px; padding: 3px 10px; border-radius: 999px; border: 1px solid #e7c66b; color: #e7c66b; margin-left: 8px; vertical-align: middle; }
+  .langs { display: flex; gap: 6px; }
+  .langs button, .pill { min-height: 36px; padding: 4px 12px; border-radius: 999px; border: 1.5px solid var(--line); background: transparent; color: var(--chalk); font: inherit; font-size: 14px; cursor: pointer; }
+  .langs button.on, .pill.on { background: var(--chalk); color: #2a2f2d; border-color: var(--chalk); font-weight: 700; }
+  .pill[disabled] { cursor: default; }
+
+  .ctrl { display: grid; grid-template-columns: 1.3fr 1fr; gap: 14px; }
+  @media (max-width: 760px) { .ctrl { grid-template-columns: 1fr; } }
+  .panel { background: var(--board-2); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 18px; }
+  .panel h2 { font-size: 15px; color: var(--chalk-dim); font-weight: 600; margin: 0 0 8px; }
+  .stepnow { font-size: 26px; font-weight: 700; line-height: 1.3; }
+  .pills { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; }
+  .row .btn { padding: 8px 16px; min-height: 44px; }
+  .clock { font-size: 64px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.1; margin: 4px 0 10px; }
+  .clock.soon { color: #e7c66b; } .clock.over { color: #ffb4a8; } .clock.none { font-size: 28px; color: var(--chalk-dim); }
+
+  table.prog { width: 100%; border-collapse: collapse; font-size: 15px; }
+  table.prog th, table.prog td { padding: 6px 8px; border-bottom: 1px solid var(--line); text-align: center; }
+  table.prog th:first-child, table.prog td:first-child { text-align: left; }
+  table.prog td.tecname { padding-top: 14px; font-weight: 700; border-bottom: none; }
+  .dot { display: inline-block; width: 26px; height: 26px; line-height: 26px; border-radius: 50%; font-size: 14px; }
+  .dot.sent { background: #a8e39a; color: #1d4314; }
+  .dot.draft { border: 1.5px dashed #e7c66b; color: #e7c66b; }
+  .rep { font-size: 12px; padding: 2px 8px; border-radius: 999px; background: #e7c66b; color: #2a2f2d; margin-left: 6px; }
+  .mini { min-height: 30px; padding: 2px 10px; border-radius: 999px; border: 1px solid var(--line); background: transparent; color: var(--chalk-dim); font: inherit; font-size: 12px; cursor: pointer; margin-left: 6px; }
+
+  .lcard { display: grid; grid-template-columns: 70px 1fr; gap: 12px; border-radius: 12px; padding: 12px 14px; margin: 0 0 10px; background: var(--tec); color: var(--tec-ink); }
+  .lcard .n { font-size: 30px; font-weight: 700; text-align: center; line-height: 1.1; }
+  .lcard .n small { display: block; font-size: 12px; font-weight: 400; }
+  .lcard .who { font-size: 14px; font-weight: 600; }
+  .lcard .txt { font-size: 17px; line-height: 1.6; white-space: pre-wrap; margin: 4px 0; }
+  .lcard .orig { font-size: 13px; opacity: .8; white-space: pre-wrap; }
+  .lcard .likers { font-size: 13px; opacity: .85; margin-top: 4px; }
+  .lcard.picked { outline: 4px solid var(--chalk); }
+  .lcard .pick { margin-top: 8px; min-height: 36px; padding: 4px 12px; border-radius: 999px; border: 2px solid var(--tec-ink); background: transparent; color: var(--tec-ink); font: inherit; font-size: 14px; cursor: pointer; }
+
+  textarea.disc { width: 100%; min-height: 70px; padding: 10px 12px; border-radius: 12px; border: 1.5px solid var(--line); background: var(--board); color: var(--chalk); font: inherit; font-size: 16px; }
+  input[type=password] { width: 100%; max-width: 360px; min-height: 48px; padding: 10px 14px; border-radius: 12px; border: 1.5px solid var(--line); background: var(--board-2); color: var(--chalk); font: inherit; }
+  .msg { min-height: 22px; font-size: 14px; margin-top: 8px; }
 </style>
 </head>
 <body>
 <div class="wrap">
-  <div class="topline"><span>運営画面（仮）· Reflection Session</span><span id="net"></span></div>
-  <div class="stepbar">
-    <div class="of">第1段階の動作確認用</div>
-    <div class="title-km" style="font-family:'Noto Sans JP';font-size:26px">ステップの切り替え（仮）</div>
-    <div class="title-en">本物のKin画面（集計・タイマーなど）は、第2段階で作ります。</div>
+  <div class="head">
+    <h1><span id="title">運営画面</span><span id="badge"></span></h1>
+    <div class="langs" id="langs"></div>
   </div>
-
-  <div class="card plain">
-    <div>いまのステップ: <b id="cur" style="font-size:26px">…</b></div>
-    <div class="steps" id="steps"></div>
-    <div style="margin-top:6px">合言葉（ADMIN_PASS）</div>
-    <input type="password" id="pass" autocomplete="current-password" placeholder="合言葉">
-    <div id="res" class="muted" style="margin-top:10px"></div>
-  </div>
+  <div id="app"><div class="empty">Loading…</div></div>
 </div>
 
 <script src="config.js"></script>
 <script src="common.js"></script>
 <script>
-var NAMES = ['名前を選ぶ', '振り返りを書く', '他者の回答を読む', '他者から学ぶ', '他者との議論', 'TEC計画', '個人の次の一歩', 'チェックアウト'];
-var cur = 0;
-/* 合言葉は、このタブを閉じるまでだけ覚える */
-try { document.getElementById('pass').value = sessionStorage.getItem('rs.pass') || ''; } catch (e) {}
+/* ================================================================
+   Kinの画面（合言葉で入る：すべて操作できる）
+   閲覧用（admin.html?key=… で開く：見るだけ）
+   ================================================================ */
+var KEY = new URLSearchParams(location.search).get('key') || '';
+var pass = ''; try { pass = sessionStorage.getItem('rs.pass') || ''; } catch (e) {}
+var lang = RS.store.get('adminLang', 'ja');
+var B = RS.store.get('boot', null);   /* 問い・文言 */
+var D = null;                         /* 集計 */
+var tab = RS.store.get('adminTab', 'Q1');
+var denied = false;
+var msgText = '';
 
-function draw() {
-  document.getElementById('cur').textContent = cur ? cur + '　' + NAMES[cur - 1] : '…';
-  document.getElementById('steps').innerHTML = NAMES.map(function (n, i) {
-    return '<button class="btn' + (cur === i + 1 ? ' on' : '') + '" onclick="go(' + (i + 1) + ')">' + (i + 1) + '<br><small>' + n + '</small></button>';
+/* 画面の言葉（日本語と英語はここ。クメール語はスプシの「文言」タブの admin.〜 から） */
+var T = {
+  title:      ['運営画面', 'Facilitator screen'],
+  viewOnly:   ['閲覧のみ', 'View only'],
+  pass:       ['合言葉', 'Passphrase'],
+  enter:      ['入る', 'Enter'],
+  wrongPass:  ['合言葉がちがいます', 'Wrong passphrase'],
+  badLink:    ['このリンクでは開けません。正しいリンクをKinさんに確かめてください。', 'This link does not work. Please ask Kin for the correct link.'],
+  step:       ['いまのステップ', 'Current step'],
+  prev:       ['◀ 前へ', '◀ Back'],
+  next:       ['次のステップへ ▶', 'Next step ▶'],
+  timer:      ['残り時間', 'Time left'],
+  noTimer:    ['タイマーなし', 'No timer'],
+  pause:      ['一時停止', 'Pause'],
+  resume:     ['再開', 'Resume'],
+  reset:      ['最初から', 'Restart'],
+  min:        ['分', 'min'],
+  progress:   ['提出の状況', 'Who has written'],
+  sentNote:   ['● 送信済み　◌ 書きかけ', '● submitted　◌ drafting'],
+  likes:      ['👍 の集計', 'Likes'],
+  likedBy:    ['👍した人', 'Liked by'],
+  noLikes:    ['まだ回答がありません', 'No answers yet'],
+  makeRep:    ['代表にする', 'Make rep'],
+  rep:        ['代表', 'Rep'],
+  discussion: ['議論の問い', 'Discussion question'],
+  pick:       ['議論の問いにする', 'Use for discussion'],
+  save:       ['保存', 'Save'],
+  clear:      ['解除', 'Clear'],
+  discNote:   ['問い6の回答から選ぶか、ここに直接書けます。', 'Pick from Q6 answers, or type it here.'],
+  saved:      ['保存しました', 'Saved'],
+  offline:    ['つながりません', 'Cannot connect'],
+  original:   ['原文', 'Original']
+};
+function t(k) {
+  if (lang === 'km') {
+    var l = B && B.labels && B.labels['admin.' + k];
+    if (l && l.km) return l.km;
+    return T[k] ? T[k][1] : k;
+  }
+  return T[k] ? T[k][lang === 'en' ? 1 : 0] : k;
+}
+function stepName(n) {
+  var l = B && B.labels && B.labels['step' + n];
+  return l ? (l[lang] || l.en) : 'Step ' + n;
+}
+function qText(qid) {
+  var q = B && B.questions.filter(function (x) { return x.qid === qid; })[0];
+  return q ? (q[lang] || q.en) : qid;
+}
+function full() { return D && D.full; }
+function personName(id) {
+  var p = D && D.people.filter(function (x) { return x.id === id; })[0];
+  return p ? (lang === 'km' && p.km ? p.km : p.en) : id;
+}
+
+/* ---------- 全体を描く ---------- */
+function render() {
+  document.getElementById('title').textContent = t('title');
+  document.getElementById('badge').innerHTML = D && !D.full ? '<span class="badge">' + t('viewOnly') + '</span>' : '';
+  document.getElementById('langs').innerHTML = [['ja', '日本語'], ['en', 'English'], ['km', 'ខ្មែរ']].map(function (x) {
+    return '<button class="' + (lang === x[0] ? 'on' : '') + '" onclick="setLang(\'' + x[0] + '\')">' + x[1] + '</button>';
+  }).join('');
+  var app = document.getElementById('app');
+  if (denied && KEY) { app.innerHTML = '<div class="panel ng">' + t('badLink') + '</div>'; return; }
+  if (!KEY && (!pass || denied)) { app.innerHTML = loginHtml(); return; }
+  if (!D) { app.innerHTML = '<div class="empty">Loading…</div>'; return; }
+  app.innerHTML =
+    '<div class="ctrl">' + stepHtml() + timerHtml() + '</div>' +
+    '<div class="msg" id="msg">' + msgText + '</div>' +
+    '<div class="panel" style="margin-top:6px">' + discussionHtml() + '</div>' +
+    '<div class="panel" style="margin-top:14px">' + likesHtml() + '</div>' +
+    '<div class="panel" style="margin-top:14px;margin-bottom:30px">' + progressHtml() + '</div>';
+  tick();
+}
+function setLang(l) { lang = l; RS.store.set('adminLang', l); render(); }
+
+function loginHtml() {
+  return '<div class="panel"><h2>' + t('pass') + ' (ADMIN_PASS)</h2>' +
+    '<form onsubmit="login();return false"><input type="password" id="pass" autocomplete="current-password">' +
+    ' <button class="btn primary" style="margin-top:10px">' + t('enter') + '</button></form>' +
+    '<div class="msg">' + (denied ? '<span class="ng">' + t('wrongPass') + '</span>' : '') + '</div></div>';
+}
+function login() {
+  var v = document.getElementById('pass').value;
+  RS.post('login', { pass: v }).then(function (j) {
+    if (j.ok) {
+      pass = v; denied = false;
+      try { sessionStorage.setItem('rs.pass', v); } catch (e) {}
+      render(); load();
+    } else { denied = true; render(); }
+  }).catch(function () { say(t('offline'), true); });
+}
+
+/* ---------- ステップ ---------- */
+function stepHtml() {
+  var s = D.state.step;
+  var h = '<div class="panel"><h2>' + t('step') + '</h2>' +
+    '<div class="stepnow">' + s + ' / 8　' + RS.esc(stepName(s)) + '</div>' +
+    '<div class="pills">';
+  for (var i = 1; i <= 8; i++) {
+    h += '<button class="pill' + (i === s ? ' on' : '') + '"' + (full() ? ' onclick="go(' + i + ')"' : ' disabled') +
+      ' title="' + RS.esc(stepName(i)) + '">' + i + '</button>';
+  }
+  h += '</div>';
+  if (full()) {
+    h += '<div class="row">' +
+      (s > 1 ? '<button class="btn" onclick="go(' + (s - 1) + ')">' + t('prev') + '</button>' : '') +
+      (s < 8 ? '<button class="btn primary" style="flex:1" onclick="go(' + (s + 1) + ')">' + t('next') + '<br><small>' + (s + 1) + '. ' + RS.esc(stepName(s + 1)) + '</small></button>' : '') +
+      '</div>';
+  }
+  return h + '</div>';
+}
+function go(n) { act('setStep', { step: n }); }
+
+/* ---------- タイマー ---------- */
+function timerHtml() {
+  var h = '<div class="panel"><h2>' + t('timer') + '</h2><div class="clock" id="clock"></div>';
+  if (full()) {
+    var st = D.state, running = st.timerEndAt > 0 && !st.paused;
+    h += '<div class="row">' +
+      '<button class="btn" onclick="timerOp(\'add\',-60000)">−1 ' + t('min') + '</button>' +
+      '<button class="btn" onclick="timerOp(\'add\',60000)">＋1 ' + t('min') + '</button>' +
+      (st.paused ? '<button class="btn primary" onclick="timerOp(\'resume\')">▶ ' + t('resume') + '</button>'
+                 : (running ? '<button class="btn" onclick="timerOp(\'pause\')">⏸ ' + t('pause') + '</button>' : '')) +
+      '<button class="btn" onclick="timerOp(\'reset\')">↺ ' + t('reset') + ' (' + (D.times[st.step] || 0) + t('min') + ')</button>' +
+      '</div>';
+  }
+  return h + '</div>';
+}
+function timerOp(op, ms) { act('timer', { op: op, ms: ms || 0 }); }
+function tick() {
+  var el = document.getElementById('clock');
+  if (!el || !D) return;
+  var st = D.state;
+  if (!st.timerEndAt && !st.paused) { el.textContent = t('noTimer'); el.className = 'clock none'; return; }
+  var ms = Math.max(0, st.paused ? st.remainingMs : st.timerEndAt - RS.serverNow());
+  var sec = Math.ceil(ms / 1000);
+  el.textContent = (st.paused ? '⏸ ' : '') + Math.floor(sec / 60) + ':' + ('0' + sec % 60).slice(-2);
+  el.className = 'clock' + (sec === 0 ? ' over' : (sec <= 60 ? ' soon' : ''));
+}
+setInterval(tick, 1000);
+
+/* ---------- 議論の問い ---------- */
+function discussionHtml() {
+  var st = D.state;
+  var h = '<h2>' + t('discussion') + '</h2>';
+  if (full()) {
+    h += '<textarea class="disc" id="disc">' + RS.esc(st.discussionText) + '</textarea>' +
+      '<div class="row" style="margin-top:8px;align-items:center"><button class="btn primary" onclick="saveDisc()">' + t('save') + '</button>' +
+      (st.discussionText ? '<button class="btn" onclick="setDisc(\'\',\'\')">' + t('clear') + '</button>' : '') +
+      '<span class="muted" style="font-size:13px">' + t('discNote') + '</span></div>';
+  } else {
+    h += '<div style="font-size:18px;white-space:pre-wrap">' + (st.discussionText ? RS.esc(st.discussionText) : '<span class="muted">—</span>') + '</div>';
+  }
+  return h;
+}
+function saveDisc() { setDisc(D.state.discussionQid, document.getElementById('disc').value); }
+function setDisc(id, text) { act('setDiscussion', { id: id, text: text }); }
+function pickDisc(id) {
+  var c = D.cards.filter(function (x) { return x.id === id; })[0];
+  if (!c) return;
+  /* 画面に出す文：英語（なければ原文）。あとで欄の中で直せます */
+  setDisc(id, c.en || c.orig);
+}
+
+/* ---------- 👍 の集計 ---------- */
+function cardText(c) {
+  return lang === 'ja' ? (c.ja || c.en || c.orig) : lang === 'km' ? (c.km || c.orig) : (c.en || c.orig);
+}
+function likesHtml() {
+  var qs = (B ? B.questions : []).map(function (q) { return q.qid; });
+  if (qs.indexOf(tab) < 0) tab = qs[0] || 'Q1';
+  var h = '<h2>' + t('likes') + '</h2><div class="pills">' + qs.map(function (q) {
+    var n = D.cards.filter(function (c) { return c.qid === q; }).length;
+    return '<button class="pill' + (q === tab ? ' on' : '') + '" onclick="tab=\'' + q + '\';RS.store.set(\'adminTab\',tab);render()">' + q + ' <small>(' + n + ')</small></button>';
+  }).join('') + '</div>';
+  h += '<div style="font-size:17px;margin:4px 0 12px">' + RS.esc(qText(tab)) + '</div>';
+  var likeable = /^Q[1236]$/.test(tab);
+  var list = D.cards.filter(function (c) { return c.qid === tab; });
+  list.sort(function (a, b) { return b.likers.length - a.likers.length; });
+  if (!list.length) return h + '<div class="empty">' + t('noLikes') + '</div>';
+  return h + list.map(function (c) {
+    var txt = cardText(c);
+    var picked = D.state.discussionQid === c.id;
+    return '<div class="lcard tec-' + RS.esc(c.tec) + (picked ? ' picked' : '') + '"' + (likeable ? '' : ' style="grid-template-columns:1fr"') + '>' +
+      (likeable ? '<div class="n">' + c.likers.length + '<small>👍</small></div>' : '') +
+      '<div><div class="who">' + RS.esc(personName(c.user)) + ' · ' + RS.esc(c.tec) + '</div>' +
+      '<div class="txt">' + RS.esc(txt) + '</div>' +
+      (c.orig && c.orig !== txt ? '<div class="orig">' + t('original') + ': ' + RS.esc(c.orig) + '</div>' : '') +
+      (likeable && c.likers.length ? '<div class="likers">' + t('likedBy') + ': ' + c.likers.map(function (u) { return RS.esc(personName(u)); }).join(', ') + '</div>' : '') +
+      (tab === 'Q6' && full() && !picked ? '<button class="pick" onclick="pickDisc(\'' + RS.esc(c.id) + '\')">' + t('pick') + '</button>' : '') +
+      '</div></div>';
   }).join('');
 }
-function go(n) {
-  var pass = document.getElementById('pass').value;
-  var res = document.getElementById('res');
-  if (!pass) { res.innerHTML = '<span class="ng">合言葉を入れてください</span>'; return; }
-  res.textContent = '切り替えています…';
-  RS.post('setStep', { pass: pass, step: n }).then(function (j) {
-    if (j.ok) {
-      try { sessionStorage.setItem('rs.pass', pass); } catch (e) {}
-      cur = j.step; draw();
-      res.innerHTML = '<span class="ok">✓ ステップ ' + j.step + ' に切り替えました（参加者の画面は3秒ほどで変わります）</span>';
-    } else {
-      res.innerHTML = '<span class="ng">✗ ' + RS.esc(j.error) + '</span>';
-    }
-  }).catch(function (e) { res.innerHTML = '<span class="ng">✗ つながりません: ' + RS.esc(e.message) + '</span>'; });
+
+/* ---------- 提出の状況・代表者 ---------- */
+function progressHtml() {
+  var qs = (B ? B.questions : []).map(function (q) { return q.qid; });
+  var h = '<h2>' + t('progress') + '　<span style="font-weight:400">' + t('sentNote') + '</span></h2>' +
+    '<table class="prog"><tr><th></th>' + qs.map(function (q) { return '<th>' + q.replace('Q', '') + '</th>'; }).join('') + '</tr>';
+  ['PTEC', 'BTEC', 'KCTEC'].forEach(function (tec) {
+    var ps = D.people.filter(function (p) { return p.tec === tec; });
+    if (!ps.length) return;
+    h += '<tr><td class="tecname" colspan="' + (qs.length + 1) + '"><span class="tec-' + tec + '" style="background:var(--tec);color:var(--tec-ink);padding:2px 10px;border-radius:999px">' + tec + '</span></td></tr>';
+    ps.forEach(function (p) {
+      h += '<tr><td>' + RS.esc(lang === 'km' && p.km ? p.km : p.en) +
+        (p.rep ? '<span class="rep">' + t('rep') + '</span>' : (full() ? '<button class="mini" onclick="act(\'setRep\',{user:\'' + RS.esc(p.id) + '\'})">' + t('makeRep') + '</button>' : '')) +
+        '</td>' + qs.map(function (q) {
+          var s = p.status[q];
+          return '<td>' + (s === 'sent' ? '<span class="dot sent">●</span>' : s === 'draft' ? '<span class="dot draft">◌</span>' : '<span class="muted">·</span>') + '</td>';
+        }).join('') + '</tr>';
+    });
+  });
+  return h + '</table>';
 }
-function poll() {
-  RS.get('state').then(function (j) {
-    document.getElementById('net').textContent = '';
-    if (j.ok && j.state.step !== cur) { cur = j.state.step; draw(); }
-  }).catch(function () { document.getElementById('net').textContent = '● Offline'; });
+
+/* ---------- サーバーとのやりとり ---------- */
+function say(text, bad) {
+  msgText = text ? '<span class="' + (bad ? 'ng' : 'ok') + '">' + RS.esc(text) + '</span>' : '';
+  var el = document.getElementById('msg'); if (el) el.innerHTML = msgText;
+  if (text && !bad) setTimeout(function () { if (msgText.indexOf(text) >= 0) say(''); }, 2500);
 }
-draw(); poll(); setInterval(poll, 3000);
+/* Kinの操作。終わったらすぐ集計を読み直す */
+function act(action, body) {
+  if (!full()) return;
+  say('…');
+  RS.post(action, Object.assign({ pass: pass }, body)).then(function (j) {
+    if (!j.ok) { if (j.error === 'denied') { denied = true; render(); } else say('✗ ' + j.error, true); return; }
+    if (j.state && D) D.state = j.state;
+    say('✓ ' + t('saved'));
+    render();
+    load(true);
+  }).catch(function () { say(t('offline'), true); });
+}
+var loading = false;
+function load(force) {
+  if ((loading && !force) || (!KEY && !pass)) return;
+  loading = true;
+  RS.post('dash', KEY ? { key: KEY } : { pass: pass }).then(function (j) {
+    if (!j.ok) { denied = true; render(); return; }
+    denied = false;
+    var before = JSON.stringify(D);
+    delete j.serverNow;
+    D = j;
+    /* 書いている途中（議論の問いの欄）は描き直さない */
+    var a = document.activeElement;
+    if (JSON.stringify(D) !== before && !(a && a.id === 'disc')) render();
+  }).catch(function () { say(t('offline'), true); }).then(function () { loading = false; });
+}
+
+render();
+RS.get('boot').then(function (j) { if (j.ok) { B = j; RS.store.set('boot', j); render(); } }).catch(function () {});
+load();
+setInterval(load, 4000);
 </script>
 </body>
 </html>

@@ -13,7 +13,7 @@
 <div class="wrap app">
   <div class="topline">
     <span id="who">Reflection Session</span>
-    <span class="right"><span id="net" class="net"></span></span>
+    <span class="right"><span id="net" class="net"></span><span id="timer" class="timer"></span></span>
   </div>
   <div class="stepbar" id="stepbar">
     <div class="of">…</div>
@@ -26,7 +26,7 @@
 <script src="common.js"></script>
 <script>
 /* ================================================================
-   参加者の画面（第1段階：名前を選ぶ・書く・読む）
+   参加者の画面（第2段階：名前を選ぶ・書く・読む・👍・残り時間）
    ================================================================ */
 var B = RS.store.get('boot', null);       /* 名簿・問い・文言（前回の分を先に使う） */
 var me = RS.store.get('me', null);        /* 自分の名前（端末が覚える） */
@@ -38,6 +38,7 @@ var qIdx = RS.store.get('qIdx', 0);       /* 書いている問いの番号（0�
 var readTab = RS.store.get('readTab', 'Q1');
 var answers = null;                       /* 他者の回答 */
 var online = true;
+var timer = RS.store.get('timer', null); /* タイマー（いつ終わるか、止まっているか） */
 
 var TECS = ['PTEC', 'BTEC', 'KCTEC'];
 var FALLBACK = {
@@ -50,7 +51,10 @@ var FALLBACK = {
   'label.required': ['Required'], 'label.optional': ['Optional'], 'label.you': ['You'],
   'msg.waiting': ['Please wait. We will start soon.'], 'msg.notYet': ['This step is coming soon.'],
   'msg.noAnswers': ['No answers yet.'], 'msg.missing': ['Some required questions are still empty.'],
-  'msg.sampleNames': ["If you can't find your name, please tell the staff."]
+  'msg.sampleNames': ["If you can't find your name, please tell the staff."],
+  'label.wantToHear': ['I want to hear more'], 'label.agree': ['I agree'],
+  'label.likeQ123': ['Q1–Q3: pick up to 2 answers you want to hear more about'],
+  'label.likeQ6': ['Q6: pick up to 2 ideas you agree with']
 };
 
 /* ---------- 文言 ---------- */
@@ -88,6 +92,10 @@ function enqueue(kind, body) {
     /* 同じ問いの下書きは、いちばん新しいものだけ送ればよい */
     outbox = outbox.filter(function (x) { return !(x.kind === 'draft' && x.body.user === body.user && x.body.qid === body.qid); });
   }
+  if (kind === 'like') {
+    /* 同じ回答への 👍 は、最後の押し方だけ送ればよい */
+    outbox = outbox.filter(function (x) { return !(x.kind === 'like' && x.body.user === body.user && x.body.target === body.target); });
+  }
   outbox.push({ kind: kind, body: body });
   saveOutbox();
   showSave();
@@ -97,9 +105,11 @@ function flush() {
   if (flushing || !outbox.length) { showSave(); return; }
   flushing = true; showSave();
   var item = outbox[0];
-  RS.post(item.kind === 'draft' ? 'saveDraft' : 'submit', item.body).then(function (j) {
+  var action = { draft: 'saveDraft', submit: 'submit', like: 'like' }[item.kind];
+  RS.post(action, item.body).then(function (j) {
     /* 届いたら（エラーで受け取れない内容でも）順番待ちから外す */
     outbox.shift(); saveOutbox();
+    if (item.kind === 'like' && j.myLikes && me && item.body.user === me.id) syncLikes(j.myLikes);
     lastFail = false; setOnline(true);
     if (!j.ok) console.warn('server said', j);
   }).catch(function () {
@@ -279,6 +289,7 @@ function renderRead() {
   }).join('') + '</div>';
   var q = B.questions.filter(function (x) { return x.qid === (readTab === 'Q45' ? 'Q4' : readTab); })[0];
   if (q) h += '<div class="q-km" style="font-size:20px">' + RS.esc(q.km || q.en) + '</div><div class="q-en" style="margin-bottom:14px">' + RS.esc(q.en) + '</div>';
+  h += '<div id="chip">' + chipHtml() + '</div>';
   h += '<div id="list">' + listHtml() + '</div>';
   document.getElementById('main').innerHTML = h;
   if (!answers) loadAnswers();
@@ -301,16 +312,71 @@ function listHtml() {
       ? (a.q4 ? '<div class="part"><div class="meta">Q4</div>' + textPair(a.q4) + '</div>' : '') +
         (a.q5 ? '<div class="part"><div class="meta">Q5</div>' + textPair(a.q5) + '</div>' : '')
       : textPair(a);
-    return '<div class="acard tec-' + RS.esc(a.tec) + (a.mine ? ' mine' : '') + '"><div class="meta">' + meta + '</div>' + body + '</div>';
+    return '<div class="acard tec-' + RS.esc(a.tec) + (a.mine ? ' mine' : '') + '"><div class="meta">' + meta + '</div>' + body + likeBtn(a) + '</div>';
   }).join('');
+}
+
+/* ---------- 👍（問い1〜3から2つ、問い6から2つまで） ---------- */
+var LIKE_MAX = 2;
+function groupOf(qid) { return qid === 'Q6' ? 'S' : (/^Q[123]$/.test(qid) ? 'C' : ''); }
+function myLikes() { return me ? RS.store.get('likes:' + me.id, []) : []; }
+function cardById(id) { return (answers || []).filter(function (a) { return a.id === id; })[0]; }
+function likedIn(g) {
+  return myLikes().filter(function (id) { var c = cardById(id); return c && groupOf(c.qid) === g; }).length;
+}
+function likeBtn(a) {
+  var g = groupOf(a.qid);
+  if (!g || a.mine) return '';
+  var on = myLikes().indexOf(a.id) >= 0;
+  var full = !on && likedIn(g) >= LIKE_MAX;
+  var l = L(g === 'S' ? 'label.agree' : 'label.wantToHear');
+  return '<div class="likerow"><button class="like' + (on ? ' on' : '') + (full ? ' full' : '') + '" onclick="toggleLike(\'' + RS.esc(a.id) + '\')">' +
+    '<span class="thumb">👍</span>' + (l.km ? '<span class="km">' + RS.esc(l.km) + '</span>' : '') + '<span class="en">' + RS.esc(l.en) + '</span></button></div>';
+}
+function chipHtml() {
+  var g = groupOf(readTab);
+  if (!g) return '';
+  var l = L(g === 'S' ? 'label.likeQ6' : 'label.likeQ123');
+  var n = answers ? likedIn(g) : 0;
+  return '<div class="chip" id="chipbox"><span class="count">👍 ' + n + ' / ' + LIKE_MAX + '</span><span>' +
+    (l.km ? '<span class="km">' + RS.esc(l.km) + '</span><br>' : '') + '<span class="en">' + RS.esc(l.en) + '</span></span></div>';
+}
+function toggleLike(id) {
+  var a = cardById(id);
+  if (!a || a.mine) return;
+  var g = groupOf(a.qid);
+  if (!g) return;
+  var list = myLikes(), on = list.indexOf(id) < 0;
+  if (on && likedIn(g) >= LIKE_MAX) {
+    /* もう2つ選んでいる：数の表示を光らせて知らせる */
+    var c = document.getElementById('chipbox');
+    if (c) { c.classList.remove('warn'); void c.offsetWidth; c.classList.add('warn'); }
+    return;
+  }
+  list = on ? list.concat([id]) : list.filter(function (x) { return x !== id; });
+  RS.store.set('likes:' + me.id, list);
+  enqueue('like', { user: me.id, target: id, on: on });
+  redrawRead();
+}
+/* サーバーの記録に合わせる（まだ送っていない 👍 があるときは、端末の方を優先） */
+function syncLikes(list) {
+  if (outbox.some(function (x) { return x.kind === 'like'; })) return;
+  if (JSON.stringify(list) === JSON.stringify(myLikes())) return;
+  RS.store.set('likes:' + me.id, list);
+  redrawRead();
+}
+function redrawRead() {
+  var el = document.getElementById('list'), ch = document.getElementById('chip');
+  if (el) el.innerHTML = listHtml();
+  if (ch) ch.innerHTML = chipHtml();
 }
 function loadAnswers() {
   RS.get('answers', { user: me.id }).then(function (j) {
     if (!j.ok) return;
     var before = JSON.stringify(answers);
     answers = j.answers;
-    var el = document.getElementById('list');
-    if (el && JSON.stringify(answers) !== before) el.innerHTML = listHtml();
+    if (JSON.stringify(answers) !== before) redrawRead();
+    if (j.myLikes) syncLikes(j.myLikes);
   }).catch(function () {});
 }
 setInterval(function () { if (step === 3 && me && !picking) loadAnswers(); }, 10000);
@@ -326,6 +392,9 @@ function poll() {
   RS.get('state').then(function (j) {
     setOnline(true);
     if (!j.ok) return;
+    timer = { endAt: j.state.timerEndAt, paused: j.state.paused, remainingMs: j.state.remainingMs };
+    RS.store.set('timer', timer);
+    tick();
     var s = j.state.step;
     if (s !== step) {
       var prev = step;
@@ -338,6 +407,19 @@ function poll() {
     }
   }).catch(function () { setOnline(false); });
 }
+
+/* ---------- 残り時間（1秒ごとに表示を変える） ---------- */
+function tick() {
+  var el = document.getElementById('timer');
+  if (!el) return;
+  if (!timer || (!timer.endAt && !timer.paused)) { el.textContent = ''; el.className = 'timer'; return; }
+  var ms = timer.paused ? timer.remainingMs : timer.endAt - RS.serverNow();
+  ms = Math.max(0, ms);
+  var sec = Math.ceil(ms / 1000);
+  el.textContent = (timer.paused ? '⏸ ' : '⏱ ') + Math.floor(sec / 60) + ':' + ('0' + sec % 60).slice(-2);
+  el.className = 'timer' + (sec === 0 ? ' over' : (sec <= 60 ? ' soon' : ''));
+}
+setInterval(tick, 1000);
 
 /* ---------- 開いたとき ---------- */
 render();

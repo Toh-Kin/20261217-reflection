@@ -133,3 +133,29 @@ textarea.write:focus { outline: 3px solid var(--chalk); }
   .wrap { max-width: 860px; }
   .q-km { font-size: 22px; }
 }
+
+/* ---------- 第2段階：残り時間・👍 ---------- */
+.timer { font-variant-numeric: tabular-nums; font-weight: 700; color: var(--chalk); font-size: 16px; }
+.timer.soon { color: #e7c66b; }
+.timer.over { color: #ffb4a8; }
+
+.chip {
+  display: flex; gap: 12px; align-items: center; margin: 0 0 14px; padding: 8px 14px;
+  border-radius: 12px; background: var(--board-2); border: 1px solid var(--line); font-size: 14px; color: var(--chalk-dim);
+}
+.chip .count { font-weight: 700; font-size: 18px; color: var(--chalk); white-space: nowrap; }
+.chip.warn { animation: warn .9s ease; }
+@keyframes warn { 0%, 60% { border-color: #e7c66b; background: #4a4430; } 100% { } }
+
+.likerow { display: flex; justify-content: flex-end; margin-top: 8px; }
+.like {
+  display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 6px 14px;
+  border-radius: 999px; border: 2px solid currentColor; background: transparent; color: inherit;
+  font: inherit; font-size: 14px; cursor: pointer; opacity: .75;
+}
+.like .thumb { font-size: 18px; filter: grayscale(1); }
+.like .km { font-weight: 600; }
+.like .en { font-size: 12px; opacity: .85; }
+.like.on { background: var(--tec-ink); color: var(--tec); border-color: var(--tec-ink); opacity: 1; }
+.like.on .thumb { filter: none; }
+.like.full { opacity: .35; }

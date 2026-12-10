@@ -6,7 +6,10 @@
      ADMIN_PASS という名前で入れます（手順書を参照）。
    ===================================================================== */
 
-var APP_VERSION = 'v0.2（第1段階）';
+var APP_VERSION = 'v0.3（第2段階）';
+
+/* 👍 は、問い1〜3の中から2つまで、問い6の中から別に2つまで */
+var LIKE_MAX = 2;
 
 /* タブの名前（スプシのタブ名と同じにします） */
 var TAB = {
@@ -19,7 +22,8 @@ var TAB = {
   likes: 'いいね',
   memo: '議論メモ',
   plan: 'TEC計画',
-  card: '個人カード'
+  card: '個人カード',
+  times: '時間'
 };
 
 /* ---------- 入口（ブラウザから呼ばれる） ---------- */
@@ -49,6 +53,11 @@ function doPost(e) {
       case 'submit':    return json_(submit_(b));
       case 'login':     return json_({ ok: isAdmin_(b.pass) });
       case 'setStep':   return json_(setStep_(b));
+      case 'like':      return json_(like_(b));
+      case 'dash':      return json_(dash_(b));
+      case 'timer':     return json_(timer_(b));
+      case 'setRep':    return json_(setRep_(b));
+      case 'setDiscussion': return json_(setDiscussion_(b));
       default:          return json_({ ok: false, error: 'unknown action' });
     }
   } catch (err) {
@@ -95,6 +104,7 @@ function check_() {
     version: APP_VERSION,
     missingTabs: missing,
     adminPassIsSet: !!PropertiesService.getScriptProperties().getProperty('ADMIN_PASS'),
+    viewKeyIsSet: !!PropertiesService.getScriptProperties().getProperty('VIEW_KEY'),
     testMode: isTestMode_()
   };
 }
@@ -126,14 +136,14 @@ function answers_(user) {
   list.forEach(function (a) {
     if (!String(a.text_original || '').trim()) return;
     var item = {
-      id: a.answer_id, tec: a.tec, qid: a.qid, lang: a.lang,
+      id: a.cid, tec: a.tec, qid: a.qid, lang: a.lang,
       orig: a.text_original, en: a.text_en, km: a.text_km,
       tr: a.translate_status, mine: !!user && a.user_id === user
     };
     if (a.qid === 'Q4' || a.qid === 'Q5') {
       var p = pairs[a.user_id];
       if (!p) {
-        p = pairs[a.user_id] = { id: 'P' + a.answer_id, tec: a.tec, qid: 'Q45', mine: item.mine };
+        p = pairs[a.user_id] = { id: 'P' + a.cid, tec: a.tec, qid: 'Q45', mine: item.mine };
         out.push(p);
       }
       p[a.qid === 'Q4' ? 'q4' : 'q5'] = item;
@@ -143,7 +153,8 @@ function answers_(user) {
   });
   /* 並び順：TECや書いた順にかたよらないよう、IDの順（ばらばら）に並べる */
   out.sort(function (x, y) { return String(x.id) < String(y.id) ? -1 : 1; });
-  return { ok: true, answers: out };
+  /* 自分が 👍 した回答（数や、誰が付けたかは返さない） */
+  return { ok: true, answers: out, myLikes: user ? myLikes_(user) : [] };
 }
 
 /* 自分の下書きと送信済みの文（別の端末で開き直したときに戻すため） */
@@ -217,17 +228,139 @@ function submit_(b) {
   });
 }
 
-/* ステップを切り替える（Kinだけ。第2段階で本物のKin画面から使う） */
+/* ステップを切り替える（Kinだけ）。そのステップの時間で、タイマーも始める */
 function setStep_(b) {
-  if (!isAdmin_(b.pass)) return { ok: false, error: '合言葉がちがいます' };
+  if (!isAdmin_(b.pass)) return deny_();
   var step = Math.max(1, Math.min(8, Number(b.step) || 1));
+  var min = minutesFor_(step);
   return withLock_(function () {
-    var sh = sheet_(TAB.state);
-    sh.getRange('A2').setValue(step);
-    sh.getRange('H2').setValue(new Date());
-    CacheService.getScriptCache().remove('state');
-    return { ok: true, step: step };
+    writeState_({
+      current_step: step,
+      timer_end_at: min > 0 ? Date.now() + min * 60000 : 0,
+      paused: false, remaining_ms: 0
+    });
+    return { ok: true, step: step, state: state_() };
   });
+}
+
+/* タイマーの操作（Kinだけ）: add（±ミリ秒）/ pause / resume / reset / stop */
+function timer_(b) {
+  if (!isAdmin_(b.pass)) return deny_();
+  return withLock_(function () {
+    CacheService.getScriptCache().remove('state');
+    var s = state_(), now = Date.now(), p = {};
+    if (b.op === 'add') {
+      var ms = Number(b.ms) || 0;
+      if (s.paused) p.remaining_ms = Math.max(0, s.remainingMs + ms);
+      else if (s.timerEndAt || ms > 0) p.timer_end_at = Math.max(now, Math.max(now, s.timerEndAt) + ms);
+    } else if (b.op === 'pause') {
+      if (!s.paused && s.timerEndAt) {
+        p = { paused: true, remaining_ms: Math.max(0, s.timerEndAt - now), timer_end_at: 0 };
+      }
+    } else if (b.op === 'resume') {
+      if (s.paused) p = { paused: false, timer_end_at: now + s.remainingMs, remaining_ms: 0 };
+    } else if (b.op === 'reset') {
+      var min = minutesFor_(s.step);
+      p = { paused: false, remaining_ms: 0, timer_end_at: min > 0 ? now + min * 60000 : 0 };
+    } else if (b.op === 'stop') {
+      p = { paused: false, remaining_ms: 0, timer_end_at: 0 };
+    } else {
+      return { ok: false, error: 'unknown op' };
+    }
+    writeState_(p);
+    return { ok: true, state: state_() };
+  });
+}
+
+/* 👍 を付ける・外す（参加者）。on が true なら付ける */
+function like_(b) {
+  if (!findParticipant_(b.user)) return { ok: false, error: 'unknown user' };
+  var target = String(b.target || '');
+  var cards = cardsById_();
+  var card = cards[target];
+  if (!card) return { ok: false, error: 'no card' };
+  var g = likeGroup_(card.qid);
+  if (!g) return { ok: false, error: 'not likeable' };
+  if (card.user_id === String(b.user)) return { ok: false, error: 'own answer' };
+  return withLock_(function () {
+    CacheService.getScriptCache().remove('likes');
+    var mine = myLikes_(b.user), on = !!b.on, has = mine.indexOf(target) >= 0;
+    if (on && !has) {
+      var n = mine.filter(function (id) { return cards[id] && likeGroup_(cards[id].qid) === g; }).length;
+      if (n >= LIKE_MAX) return { ok: false, error: 'limit', myLikes: mine };
+    }
+    if (on !== has) {
+      sheet_(TAB.likes).appendRow([new Date(), String(b.user), target, on]);
+      CacheService.getScriptCache().remove('likes');
+    }
+    return { ok: true, myLikes: myLikes_(b.user) };
+  });
+}
+
+/* 代表者を変える（Kinだけ）。同じTECのほかの人は代表から外す */
+function setRep_(b) {
+  if (!isAdmin_(b.pass)) return deny_();
+  var person = findParticipant_(b.user);
+  if (!person) return { ok: false, error: 'unknown user' };
+  return withLock_(function () {
+    var sh = sheet_(TAB.roster);
+    var values = sh.getDataRange().getValues();
+    var head = values[0].map(function (h) { return String(h).trim(); });
+    var cId = head.indexOf('user_id'), cTec = head.indexOf('tec'), cRep = head.indexOf('is_rep');
+    for (var i = 1; i < values.length; i++) {
+      if (values[i][cTec] !== person.tec) continue;
+      var want = String(values[i][cId]) === person.user_id;
+      if (truthy_(values[i][cRep]) !== want) sh.getRange(i + 1, cRep + 1).setValue(want);
+    }
+    CacheService.getScriptCache().remove('participants');
+    return { ok: true };
+  });
+}
+
+/* 議論の問いを決める（Kinだけ）。id は選んだ回答、text は画面に出す文 */
+function setDiscussion_(b) {
+  if (!isAdmin_(b.pass)) return deny_();
+  return withLock_(function () {
+    writeState_({ discussion_qid: String(b.id || ''), discussion_text: String(b.text || '').slice(0, 1000) });
+    return { ok: true, state: state_() };
+  });
+}
+
+/* ---------- Kin画面・閲覧用リンク ---------- */
+
+/* 集計（名前つき）。合言葉か、閲覧用の鍵（VIEW_KEY）が合っているときだけ返す */
+function dash_(b) {
+  var full = isAdmin_(b.pass);
+  if (!full && !isViewKey_(b.key)) return deny_();
+  var people = participants_();
+  var draftKeys = {};
+  rows_(TAB.drafts).forEach(function (r) {
+    if (String(r.text || '').trim()) draftKeys[String(r.user_id) + '|' + r.qid] = true;
+  });
+  var sent = {};
+  var cards = latestAnswers_().filter(function (a) { return String(a.text_original).trim(); });
+  cards.forEach(function (a) { sent[a.user_id + '|' + a.qid] = true; });
+  var likers = {};
+  likesLatest_().forEach(function (l) { (likers[l.answer_id] = likers[l.answer_id] || []).push(l.user_id); });
+  var qids = rows_(TAB.questions).map(function (r) { return r.qid; }).filter(String);
+  return {
+    ok: true, full: full, version: APP_VERSION, state: state_(), times: times_(),
+    people: people.map(function (p) {
+      var st = {};
+      qids.forEach(function (q) {
+        var k = p.user_id + '|' + q;
+        st[q] = sent[k] ? 'sent' : (draftKeys[k] ? 'draft' : '');
+      });
+      return { id: p.user_id, en: p.name_en, km: p.name_km, tec: p.tec, rep: p.is_rep, status: st };
+    }),
+    cards: cards.map(function (a) {
+      return {
+        id: a.cid, user: a.user_id, tec: a.tec, qid: a.qid, lang: a.lang,
+        orig: a.text_original, en: a.text_en, km: a.text_km, ja: a.text_ja,
+        likers: likers[a.cid] || []
+      };
+    })
+  };
 }
 
 /* ---------- 翻訳 ---------- */
@@ -251,6 +384,72 @@ function translate_(text) {
 }
 
 /* ---------- 共通の道具 ---------- */
+
+function deny_() { return { ok: false, error: 'denied' }; }
+
+function isViewKey_(key) {
+  var real = PropertiesService.getScriptProperties().getProperty('VIEW_KEY');
+  return !!real && String(key || '') === real;
+}
+
+/* 状態タブの2行目を、見出しの名前で書きかえる */
+function writeState_(patch) {
+  var sh = sheet_(TAB.state);
+  var head = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0]
+    .map(function (h) { return String(h).trim(); });
+  patch.updated_at = new Date();
+  Object.keys(patch).forEach(function (k) {
+    var i = head.indexOf(k);
+    if (i >= 0) sh.getRange(2, i + 1).setValue(patch[k]);
+  });
+  CacheService.getScriptCache().remove('state');
+}
+
+/* 時間タブ：ステップごとの分（0ならタイマーなし） */
+function times_() {
+  var t = {};
+  rows_(TAB.times).forEach(function (r) { if (r.step) t[Number(r.step)] = Number(r.minutes) || 0; });
+  return t;
+}
+function minutesFor_(step) { return times_()[step] || 0; }
+
+/* 👍 のまとまり：問い1〜3は C、問い6は S、ほかは付けられない */
+function likeGroup_(qid) {
+  if (qid === 'Q6') return 'S';
+  if (qid === 'Q1' || qid === 'Q2' || qid === 'Q3') return 'C';
+  return '';
+}
+
+/* いいねタブを読み、同じ人・同じ回答は最後の行だけにする。付いているものだけ返す */
+function likesLatest_() {
+  var cache = CacheService.getScriptCache();
+  var hit = cache.get('likes');
+  if (hit) return JSON.parse(hit);
+  var byKey = {}, order = [];
+  rows_(TAB.likes).forEach(function (r) {
+    if (!r.user_id || !r.answer_id) return;
+    var k = String(r.user_id) + '|' + String(r.answer_id);
+    if (!(k in byKey)) order.push(k);
+    byKey[k] = truthy_(r.active);
+  });
+  var list = order.filter(function (k) { return byKey[k]; }).map(function (k) {
+    var i = k.indexOf('|');
+    return { user_id: k.slice(0, i), answer_id: k.slice(i + 1) };
+  });
+  try { cache.put('likes', JSON.stringify(list), 5); } catch (e) {}
+  return list;
+}
+
+function myLikes_(user) {
+  return likesLatest_().filter(function (l) { return l.user_id === String(user); })
+    .map(function (l) { return l.answer_id; });
+}
+
+function cardsById_() {
+  var m = {};
+  latestAnswers_().forEach(function (a) { if (String(a.text_original).trim()) m[a.cid] = a; });
+  return m;
+}
 
 function isAdmin_(pass) {
   var real = PropertiesService.getScriptProperties().getProperty('ADMIN_PASS');
@@ -294,10 +493,13 @@ function latestAnswers_() {
     if (!r.answer_id || !r.user_id || !r.qid) return;
     var k = r.user_id + '|' + r.qid;
     if (!byKey[k]) order.push(k);
+    /* cid：その人のその問いで、最初に送ったときのID。書き直しても変わらないので、👍 の目印に使う */
+    var cid = byKey[k] ? byKey[k].cid : String(r.answer_id);
     byKey[k] = {
+      cid: cid,
       answer_id: String(r.answer_id), user_id: String(r.user_id), tec: r.tec, qid: r.qid,
       text_original: String(r.text_original || ''), lang: r.lang,
-      text_en: String(r.text_en || ''), text_km: String(r.text_km || ''),
+      text_en: String(r.text_en || ''), text_km: String(r.text_km || ''), text_ja: String(r.text_ja || ''),
       translate_status: r.translate_status
     };
   });
