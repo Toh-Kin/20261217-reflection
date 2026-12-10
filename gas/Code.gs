@@ -6,7 +6,11 @@
      ADMIN_PASS という名前で入れます（手順書を参照）。
    ===================================================================== */
 
-var APP_VERSION = 'v0.3（第2段階）';
+var APP_VERSION = 'v0.4（第2段階・修正）';
+
+/* ステップは A〜G の7つ（中では 1〜7 の番号で持つ） */
+var STEP_MAX = 7;
+var STEP_LETTERS = 'ABCDEFG';
 
 /* 👍 は、問い1〜3の中から2つまで、問い6の中から別に2つまで */
 var LIKE_MAX = 2;
@@ -228,22 +232,17 @@ function submit_(b) {
   });
 }
 
-/* ステップを切り替える（Kinだけ）。そのステップの時間で、タイマーも始める */
+/* ステップを切り替える（Kinだけ）。タイマーは止めて消す（始めるのはKinが押したとき） */
 function setStep_(b) {
   if (!isAdmin_(b.pass)) return deny_();
-  var step = Math.max(1, Math.min(8, Number(b.step) || 1));
-  var min = minutesFor_(step);
+  var step = Math.max(1, Math.min(STEP_MAX, Number(b.step) || 1));
   return withLock_(function () {
-    writeState_({
-      current_step: step,
-      timer_end_at: min > 0 ? Date.now() + min * 60000 : 0,
-      paused: false, remaining_ms: 0
-    });
+    writeState_({ current_step: step, timer_end_at: 0, paused: false, remaining_ms: 0 });
     return { ok: true, step: step, state: state_() };
   });
 }
 
-/* タイマーの操作（Kinだけ）: add（±ミリ秒）/ pause / resume / reset / stop */
+/* タイマーの操作（Kinだけ）: start（minutes 分で始める）/ add（±ミリ秒）/ pause / resume / stop */
 function timer_(b) {
   if (!isAdmin_(b.pass)) return deny_();
   return withLock_(function () {
@@ -259,8 +258,8 @@ function timer_(b) {
       }
     } else if (b.op === 'resume') {
       if (s.paused) p = { paused: false, timer_end_at: now + s.remainingMs, remaining_ms: 0 };
-    } else if (b.op === 'reset') {
-      var min = minutesFor_(s.step);
+    } else if (b.op === 'start') {
+      var min = Math.max(0, Math.min(180, Number(b.minutes) || 0));
       p = { paused: false, remaining_ms: 0, timer_end_at: min > 0 ? now + min * 60000 : 0 };
     } else if (b.op === 'stop') {
       p = { paused: false, remaining_ms: 0, timer_end_at: 0 };
@@ -405,13 +404,16 @@ function writeState_(patch) {
   CacheService.getScriptCache().remove('state');
 }
 
-/* 時間タブ：ステップごとの分（0ならタイマーなし） */
+/* 時間タブ：ステップごとの予定の分（A〜G でも 1〜7 でも書ける） */
 function times_() {
   var t = {};
-  rows_(TAB.times).forEach(function (r) { if (r.step) t[Number(r.step)] = Number(r.minutes) || 0; });
+  rows_(TAB.times).forEach(function (r) {
+    var k = String(r.step || '').trim().toUpperCase();
+    var n = STEP_LETTERS.indexOf(k) >= 0 && k ? STEP_LETTERS.indexOf(k) + 1 : Number(k);
+    if (n) t[n] = Number(r.minutes) || 0;
+  });
   return t;
 }
-function minutesFor_(step) { return times_()[step] || 0; }
 
 /* 👍 のまとまり：問い1〜3は C、問い6は S、ほかは付けられない */
 function likeGroup_(qid) {

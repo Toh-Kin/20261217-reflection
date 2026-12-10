@@ -26,7 +26,7 @@
 <script src="common.js"></script>
 <script>
 /* ================================================================
-   参加者の画面（第2段階：名前を選ぶ・書く・読む・👍・残り時間）
+   参加者の画面（A：名前を選んで書く、B：読む・👍、残り時間）
    ================================================================ */
 var B = RS.store.get('boot', null);       /* 名簿・問い・文言（前回の分を先に使う） */
 var me = RS.store.get('me', null);        /* 自分の名前（端末が覚える） */
@@ -41,10 +41,12 @@ var online = true;
 var timer = RS.store.get('timer', null); /* タイマー（いつ終わるか、止まっているか） */
 
 var TECS = ['PTEC', 'BTEC', 'KCTEC'];
+/* ステップは A〜G で表す（問いの 1〜6 と見分けるため） */
+var LETTERS = 'ABCDEFG';
+function SL(n) { return LETTERS.charAt(n - 1) || String(n); }
 var FALLBACK = {
-  step1: ['Choose your name'], step2: ['Write your reflection'], step3: ["Read others' answers"],
-  step4: ['Learn from others'], step5: ['Discuss with others'], step6: ['TEC plan for 2027'],
-  step7: ['My next step'], step8: ['Check-out'],
+  step1: ['Your info + reflection'], step2: ["Read others' answers"], step3: ['Learn from others'],
+  step4: ['Discuss with others'], step5: ['TEC plan for 2027'], step6: ['My next step'], step7: ['Check-out'],
   'btn.next': ['Next'], 'btn.back': ['Back'], 'btn.submit': ['Submit'], 'btn.changeName': ['Change name'],
   'status.saved': ['Saved'], 'status.saving': ['Saving...'], 'status.offline': ['Offline (will send when connected)'],
   'status.submitted': ['Submitted'], 'label.writeLang': ['Write in Khmer or English'],
@@ -139,20 +141,27 @@ function setOnline(v) {
 function renderTop(n) {
   var t = L('step' + n);
   document.getElementById('stepbar').innerHTML =
-    '<div class="of">Step ' + n + ' of 8</div>' +
+    '<div class="of">Step ' + SL(n) + ' of ' + SL(LETTERS.length) + '</div>' +
     (t.km ? '<div class="title-km km">' + RS.esc(t.km) + '</div>' : '') +
     '<div class="title-en">' + RS.esc(t.en) + '</div>';
-  document.getElementById('who').textContent = me && !picking ? (me.en + ' · ' + me.tec) : 'Reflection Session';
+  var who = document.getElementById('who');
+  if (me && !picking) {
+    /* 名前を押すと選び直せる */
+    who.innerHTML = '<button class="whobtn" onclick="changeName()">' + RS.esc(me.en + ' · ' + me.tec) + ' <span class="pen">✎ ' + enOnly('btn.changeName') + '</span></button>';
+  } else {
+    who.textContent = 'Reflection Session';
+  }
 }
+function changeName() { picking = true; pickId = me.id; pickTec = me.tec; render(); window.scrollTo(0, 0); }
 
 /* ---------- 振り分け ---------- */
 function render() {
   if (!B) { document.getElementById('main').innerHTML = '<div class="empty">Loading…</div>'; return; }
-  if (picking || !me) { renderTop(1); return renderPick(); }
   renderTop(step);
-  if (step <= 1) return renderWaiting();
-  if (step === 2) return renderWrite();
-  if (step === 3) return renderRead();
+  if (picking || !me) return renderPick();
+  /* A：名前を選んだら、そのまま書く */
+  if (step <= 1) return renderWrite();
+  if (step === 2) return renderRead();
   return renderNotYet();
 }
 
@@ -194,19 +203,12 @@ function restoreMine() {
       if (!d[q]) { d[q] = { text: j.submitted[q], at: 0 }; changed = true; }
     });
     RS.store.set('drafts:' + me.id, d); RS.store.set('sent:' + me.id, s);
-    if (changed && step === 2 && !isTyping()) render();
+    if (changed && step === 1 && !isTyping()) render();
   }).catch(function () {});
 }
 function isTyping() { var a = document.activeElement; return a && a.tagName === 'TEXTAREA'; }
 
-/* ---------- 名前を選んだあと、始まるまで ---------- */
-function renderWaiting() {
-  document.getElementById('main').innerHTML =
-    '<div class="card plain"><div class="q-km">' + RS.esc(L('msg.waiting').km) + '</div><div class="q-en">' + enOnly('msg.waiting') + '</div></div>' +
-    '<div class="bottom"><button class="btn" onclick="picking=true;pickId=me.id;pickTec=me.tec;render()">' + bi('btn.changeName') + '</button></div>';
-}
-
-/* ---------- 画面2：振り返りを書く ---------- */
+/* ---------- A：振り返りを書く ---------- */
 var draftTimer = null;
 function renderWrite() {
   var qs = B.questions;
@@ -271,7 +273,7 @@ function uid() {
   return 'A' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 }
 
-/* ---------- 画面3：他者の回答を読む ---------- */
+/* ---------- B：他者の回答を読む ---------- */
 function readTabs() {
   var has = {}; B.questions.forEach(function (q) { has[q.qid] = q; });
   var t = [];
@@ -379,7 +381,7 @@ function loadAnswers() {
     if (j.myLikes) syncLikes(j.myLikes);
   }).catch(function () {});
 }
-setInterval(function () { if (step === 3 && me && !picking) loadAnswers(); }, 10000);
+setInterval(function () { if (step === 2 && me && !picking) loadAnswers(); }, 10000);
 
 /* ---------- まだ作っていないステップ ---------- */
 function renderNotYet() {
@@ -400,8 +402,8 @@ function poll() {
       var prev = step;
       step = s; RS.store.set('step', s);
       /* 書く時間が終わったら、まだ送っていない文をまとめて送る */
-      if (prev === 2 && s > 2 && me) submitAll();
-      if (s === 3) answers = null;
+      if (prev === 1 && s > 1 && me) submitAll();
+      if (s === 2) answers = null;
       render();
       window.scrollTo(0, 0);
     }

@@ -79,6 +79,10 @@ var D = null;                         /* 集計 */
 var tab = RS.store.get('adminTab', 'Q1');
 var denied = false;
 var msgText = '';
+/* ステップは A〜G（問いの 1〜6 と見分けるため） */
+var LETTERS = 'ABCDEFG', STEPS = LETTERS.length;
+function SL(n) { return LETTERS.charAt(n - 1) || String(n); }
+var PRESETS = [5, 10, 15, 20, 25];
 
 /* 画面の言葉（日本語と英語はここ。クメール語はスプシの「文言」タブの admin.〜 から） */
 var T = {
@@ -95,7 +99,9 @@ var T = {
   noTimer:    ['タイマーなし', 'No timer'],
   pause:      ['一時停止', 'Pause'],
   resume:     ['再開', 'Resume'],
-  reset:      ['最初から', 'Restart'],
+  stop:       ['止める', 'Stop'],
+  startWith:  ['この時間で始める', 'Start a timer'],
+  planned:    ['予定', 'Planned'],
   min:        ['分', 'min'],
   progress:   ['提出の状況', 'Who has written'],
   sentNote:   ['● 送信済み　◌ 書きかけ', '● submitted　◌ drafting'],
@@ -177,17 +183,17 @@ function login() {
 function stepHtml() {
   var s = D.state.step;
   var h = '<div class="panel"><h2>' + t('step') + '</h2>' +
-    '<div class="stepnow">' + s + ' / 8　' + RS.esc(stepName(s)) + '</div>' +
+    '<div class="stepnow">' + SL(s) + ' / ' + SL(STEPS) + '　' + RS.esc(stepName(s)) + '</div>' +
     '<div class="pills">';
-  for (var i = 1; i <= 8; i++) {
+  for (var i = 1; i <= STEPS; i++) {
     h += '<button class="pill' + (i === s ? ' on' : '') + '"' + (full() ? ' onclick="go(' + i + ')"' : ' disabled') +
-      ' title="' + RS.esc(stepName(i)) + '">' + i + '</button>';
+      ' title="' + RS.esc(stepName(i)) + '">' + SL(i) + '</button>';
   }
   h += '</div>';
   if (full()) {
     h += '<div class="row">' +
       (s > 1 ? '<button class="btn" onclick="go(' + (s - 1) + ')">' + t('prev') + '</button>' : '') +
-      (s < 8 ? '<button class="btn primary" style="flex:1" onclick="go(' + (s + 1) + ')">' + t('next') + '<br><small>' + (s + 1) + '. ' + RS.esc(stepName(s + 1)) + '</small></button>' : '') +
+      (s < STEPS ? '<button class="btn primary" style="flex:1" onclick="go(' + (s + 1) + ')">' + t('next') + '<br><small>' + SL(s + 1) + '. ' + RS.esc(stepName(s + 1)) + '</small></button>' : '') +
       '</div>';
   }
   return h + '</div>';
@@ -198,18 +204,31 @@ function go(n) { act('setStep', { step: n }); }
 function timerHtml() {
   var h = '<div class="panel"><h2>' + t('timer') + '</h2><div class="clock" id="clock"></div>';
   if (full()) {
-    var st = D.state, running = st.timerEndAt > 0 && !st.paused;
-    h += '<div class="row">' +
-      '<button class="btn" onclick="timerOp(\'add\',-60000)">−1 ' + t('min') + '</button>' +
-      '<button class="btn" onclick="timerOp(\'add\',60000)">＋1 ' + t('min') + '</button>' +
-      (st.paused ? '<button class="btn primary" onclick="timerOp(\'resume\')">▶ ' + t('resume') + '</button>'
-                 : (running ? '<button class="btn" onclick="timerOp(\'pause\')">⏸ ' + t('pause') + '</button>' : '')) +
-      '<button class="btn" onclick="timerOp(\'reset\')">↺ ' + t('reset') + ' (' + (D.times[st.step] || 0) + t('min') + ')</button>' +
-      '</div>';
+    var st = D.state, running = st.timerEndAt > 0 && !st.paused, on = running || st.paused;
+    var plan = D.times[st.step] || 0;
+    /* 動いているとき：調整のボタン */
+    if (on) {
+      h += '<div class="row">' +
+        '<button class="btn" onclick="timerOp(\'add\',-60000)">−1 ' + t('min') + '</button>' +
+        '<button class="btn" onclick="timerOp(\'add\',60000)">＋1 ' + t('min') + '</button>' +
+        (st.paused ? '<button class="btn primary" onclick="timerOp(\'resume\')">▶ ' + t('resume') + '</button>'
+                   : '<button class="btn" onclick="timerOp(\'pause\')">⏸ ' + t('pause') + '</button>') +
+        '<button class="btn" onclick="timerOp(\'stop\')">■ ' + t('stop') + '</button>' +
+        '</div>';
+    }
+    /* 時間を選んで始めるボタン（予定の分は目立たせる）。動いているときに押すと、その時間でやり直し */
+    var mins = PRESETS.slice();
+    if (plan && mins.indexOf(plan) < 0) { mins.push(plan); mins.sort(function (a, b) { return a - b; }); }
+    h += '<div class="muted" style="font-size:13px;margin:' + (on ? '12px' : '0') + ' 0 6px">' + t('startWith') +
+      (plan ? '（' + t('planned') + ': ' + plan + t('min') + '）' : '') + '</div><div class="row">' +
+      mins.map(function (m) {
+        return '<button class="btn' + (m === plan ? ' primary' : '') + '" onclick="startTimer(' + m + ')">' + m + t('min') + '</button>';
+      }).join('') + '</div>';
   }
   return h + '</div>';
 }
 function timerOp(op, ms) { act('timer', { op: op, ms: ms || 0 }); }
+function startTimer(m) { act('timer', { op: 'start', minutes: m }); }
 function tick() {
   var el = document.getElementById('clock');
   if (!el || !D) return;

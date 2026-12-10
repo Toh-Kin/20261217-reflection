@@ -159,3 +159,5 @@ textarea.write:focus { outline: 3px solid var(--chalk); }
 .like.on { background: var(--tec-ink); color: var(--tec); border-color: var(--tec-ink); opacity: 1; }
 .like.on .thumb { filter: none; }
 .like.full { opacity: .35; }
+.whobtn { background: none; border: none; color: var(--chalk-dim); font: inherit; font-size: 14px; padding: 6px 0; cursor: pointer; text-align: left; }
+.whobtn .pen { margin-left: 6px; font-size: 12px; border: 1px solid var(--line); border-radius: 999px; padding: 2px 8px; white-space: nowrap; }
