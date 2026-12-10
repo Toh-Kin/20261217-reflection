@@ -15,22 +15,22 @@
 html, body { margin: 0; background: var(--board); color: var(--chalk); }
 body {
   font-family: "Inter", "Noto Sans Khmer", "Noto Sans JP", system-ui, sans-serif;
-  font-size: 18px; line-height: 1.5;
+  font-size: 16px; line-height: 1.5;
   -webkit-text-size-adjust: 100%;
 }
 .km { font-family: "Noto Sans Khmer", "Inter", sans-serif; }
-.wrap { max-width: 760px; margin: 0 auto; padding: 16px; }
+.wrap { max-width: 760px; margin: 0 auto; padding: 12px 16px 0; }
 
 /* いまのステップの帯 */
 .stepbar {
-  background: var(--chalk); color: #2a2f2d; border-radius: var(--radius);
-  padding: 16px 20px; margin: 12px 0 16px;
+  background: var(--chalk); color: #2a2f2d; border-radius: 12px;
+  padding: 8px 14px; margin: 8px 0 12px;
 }
-.stepbar .of { font-size: 15px; color: #555; }
-.stepbar .title-km { font-size: 30px; font-weight: 700; line-height: 1.35; }
-.stepbar .title-en { font-size: 17px; color: #555; }
+.stepbar .of { font-size: 12px; color: #555; }
+.stepbar .title-km { font-size: 19px; font-weight: 700; line-height: 1.4; }
+.stepbar .title-en { font-size: 13px; color: #555; }
 
-.topline { display: flex; justify-content: space-between; align-items: center; color: var(--chalk-dim); font-size: 15px; }
+.topline { display: flex; justify-content: space-between; align-items: center; color: var(--chalk-dim); font-size: 14px; }
 
 .btn {
   min-height: var(--tap); min-width: var(--tap); padding: 12px 20px;
@@ -51,8 +51,6 @@ body {
 
 /* ---------- 第1段階：参加者の画面 ---------- */
 .en { font-family: "Inter", sans-serif; }
-.app { min-height: 100vh; display: flex; flex-direction: column; }
-.app main { flex: 1; display: flex; flex-direction: column; }
 .topline .right { display: flex; gap: 10px; align-items: center; }
 .net { font-size: 14px; }
 .net.off { color: #ffb4a8; }
@@ -65,7 +63,7 @@ body {
 /* TECのボタン */
 .tecs { display: flex; gap: 10px; margin-bottom: 14px; }
 .tecs button {
-  flex: 1; min-height: 52px; border-radius: 999px; border: 3px solid transparent;
+  flex: 1; min-height: 44px; border-radius: 999px; border: 3px solid transparent;
   background: var(--tec); color: var(--tec-ink); font: inherit; font-weight: 600; cursor: pointer;
 }
 .tecs button.on { border-color: var(--chalk); }
@@ -74,20 +72,25 @@ body {
 .names { display: flex; flex-direction: column; gap: 12px; }
 .name {
   display: flex; justify-content: space-between; align-items: center; gap: 10px;
-  min-height: 64px; padding: 12px 20px; border-radius: var(--radius);
+  min-height: 52px; padding: 8px 16px; border-radius: 12px;
   background: var(--tec); color: var(--tec-ink); border: 3px solid transparent;
   font: inherit; text-align: left; cursor: pointer;
 }
-.name b { font-size: 24px; }
-.name small { font-size: 15px; opacity: .85; }
+.name b { font-size: 19px; }
+.name small { font-size: 13px; opacity: .85; }
 .name.on { border-color: var(--chalk); }
 
 /* 下に固定するボタンの段 */
-.bottom { margin-top: auto; padding-top: 16px; display: flex; gap: 12px; }
-.bottom .btn { flex: 1; min-height: 60px; font-size: 18px; }
-.bottom .btn.back { flex: 0 0 34%; }
-.btn .km { font-weight: 700; font-size: 20px; margin-right: 8px; }
-.btn .en { font-size: 15px; opacity: .8; }
+/* 画面の下にいつも見えるように固定（内容が短いときは、すぐ下に並ぶ） */
+.bottom {
+  position: sticky; bottom: 0; z-index: 5; display: flex; gap: 10px;
+  margin-top: 14px; padding: 12px 0 calc(12px + env(safe-area-inset-bottom));
+  background: linear-gradient(to bottom, rgba(42,47,45,0), var(--board) 35%);
+}
+.bottom .btn { flex: 1; min-height: 52px; font-size: 16px; white-space: nowrap; padding: 10px 12px; }
+.bottom .btn.back { flex: 0 0 auto; }
+.btn .km { font-weight: 700; font-size: 18px; margin-right: 8px; }
+.btn .en { font-size: 14px; opacity: .8; }
 .btn[disabled] { opacity: .4; cursor: default; }
 .note { text-align: center; color: var(--chalk-dim); font-size: 14px; margin: 12px 0 0; }
 
@@ -101,32 +104,32 @@ body {
 .qtabs button.cur { background: var(--chalk); color: #2a2f2d; border-color: var(--chalk); font-weight: 700; }
 
 /* 問いの文 */
-.q-km { font-family: "Noto Sans Khmer", sans-serif; font-size: 24px; font-weight: 700; line-height: 1.6; margin: 4px 0; }
-.q-en { color: var(--chalk-dim); font-size: 16px; }
-.q-hint { color: var(--chalk-dim); font-size: 14px; margin-top: 4px; }
+.q-km { font-family: "Noto Sans Khmer", sans-serif; font-size: 19px; font-weight: 700; line-height: 1.6; margin: 2px 0; }
+.q-en { color: var(--chalk-dim); font-size: 14px; }
+.q-hint { color: var(--chalk-dim); font-size: 13px; margin-top: 4px; }
 .tag { display: inline-block; font-size: 12px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line); color: var(--chalk-dim); margin-left: 6px; vertical-align: middle; }
 .tag.req { border-color: #e7c66b; color: #e7c66b; }
 
 /* 書く欄 */
 textarea.write {
-  width: 100%; min-height: 40vh; margin-top: 14px; padding: 18px 20px; resize: vertical;
+  width: 100%; min-height: 30vh; margin-top: 12px; padding: 14px 16px; resize: vertical;
   border: none; border-radius: var(--radius); background: var(--tec); color: var(--tec-ink);
-  font-family: "Noto Sans Khmer", "Inter", sans-serif; font-size: 20px; line-height: 1.7;
+  font-family: "Noto Sans Khmer", "Inter", sans-serif; font-size: 17px; line-height: 1.7;
 }
 textarea.write:focus { outline: 3px solid var(--chalk); }
 .under { display: flex; justify-content: space-between; color: var(--chalk-dim); font-size: 14px; margin-top: 8px; gap: 10px; }
 .save.off { color: #ffb4a8; }
 
 /* 他者の回答カード */
-.acard { border-radius: var(--radius); padding: 16px 20px; margin: 0 0 14px; background: var(--tec); color: var(--tec-ink); }
+.acard { border-radius: 12px; padding: 12px 16px; margin: 0 0 14px; background: var(--tec); color: var(--tec-ink); }
 .acard.mine { outline: 3px solid var(--chalk); }
 .acard .meta { font-size: 14px; opacity: .85; }
-.acard .big { font-family: "Noto Sans Khmer", "Inter", sans-serif; font-size: 21px; font-weight: 600; line-height: 1.6; margin: 6px 0; white-space: pre-wrap; }
-.acard .small { font-size: 15px; opacity: .85; white-space: pre-wrap; }
+.acard .big { font-family: "Noto Sans Khmer", "Inter", sans-serif; font-size: 18px; font-weight: 600; line-height: 1.6; margin: 6px 0; white-space: pre-wrap; }
+.acard .small { font-size: 14px; opacity: .85; white-space: pre-wrap; }
 .acard .part + .part { border-top: 1px solid rgba(0,0,0,.12); margin-top: 10px; padding-top: 10px; }
 .empty { color: var(--chalk-dim); text-align: center; padding: 30px 0; }
 
 @media (min-width: 900px) {
-  .wrap { max-width: 980px; }
-  .q-km { font-size: 28px; }
+  .wrap { max-width: 860px; }
+  .q-km { font-size: 22px; }
 }
