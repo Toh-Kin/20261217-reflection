@@ -6,7 +6,14 @@
      ADMIN_PASS という名前で入れます（手順書を参照）。
    ===================================================================== */
 
-var APP_VERSION = 'v0.4（第2段階・修正）';
+var APP_VERSION = 'v0.5（第3段階）';
+
+/* 議論メモ・TEC計画・個人カードの欄 */
+var TEXT_FIELDS = {
+  memo: ['memo'],
+  plan: ['cont_what', 'cont_how', 'exp_who', 'exp_what', 'exp_how', 'start_what', 'start_how', 'support'],
+  card: ['what', 'when']
+};
 
 /* ステップは A〜G の7つ（中では 1〜7 の番号で持つ） */
 var STEP_MAX = 7;
@@ -41,6 +48,7 @@ function doGet(e) {
       case 'state':   return json_({ ok: true, state: state_() });
       case 'answers': return json_(answers_(p.user));
       case 'mine':    return json_(mine_(p.user));
+      case 'board':   return json_(board_(p.user));
       case 'ping':
       default:        return json_({ ok: true, version: APP_VERSION });
     }
@@ -62,6 +70,7 @@ function doPost(e) {
       case 'timer':     return json_(timer_(b));
       case 'setRep':    return json_(setRep_(b));
       case 'setDiscussion': return json_(setDiscussion_(b));
+      case 'saveText':  return json_(saveText_(b));
       default:          return json_({ ok: false, error: 'unknown action' });
     }
   } catch (err) {
@@ -125,7 +134,9 @@ function state_() {
     paused: truthy_(r.paused),
     remainingMs: Number(r.remaining_ms) || 0,
     discussionQid: r.discussion_qid || '',
-    discussionText: r.discussion_text || '',
+    discussionText: String(r.discussion_text || ''),
+    discussionEn: String(r.discussion_en || ''),
+    discussionKm: String(r.discussion_km || ''),
     spotlight: r.spotlight || ''
   };
   cache.put('state', JSON.stringify(s), 2);
@@ -319,10 +330,99 @@ function setRep_(b) {
 /* 議論の問いを決める（Kinだけ）。id は選んだ回答、text は画面に出す文 */
 function setDiscussion_(b) {
   if (!isAdmin_(b.pass)) return deny_();
+  var text = String(b.text || '').slice(0, 1000);
+  var tr = translate_(text);   /* 参加者の画面に英語とクメール語で出すため */
   return withLock_(function () {
-    writeState_({ discussion_qid: String(b.id || ''), discussion_text: String(b.text || '').slice(0, 1000) });
+    writeState_({ discussion_qid: String(b.id || ''), discussion_text: text,
+                  discussion_en: tr.en, discussion_km: tr.km });
     return { ok: true, state: state_() };
   });
+}
+
+/* ---------- 議論メモ・TEC計画・個人カード ---------- */
+
+function textTab_(kind) { return { memo: TAB.memo, plan: TAB.plan, card: TAB.card }[kind]; }
+
+/* 書いた文を保存する。memo と plan はTECの代表者だけ、card は本人。
+   translate が true のときだけ翻訳する（「保存」ボタンや、ステップが進んだとき） */
+function saveText_(b) {
+  var person = findParticipant_(b.user);
+  if (!person) return { ok: false, error: 'unknown user' };
+  var kind = String(b.kind || ''), field = String(b.field || '');
+  if (!TEXT_FIELDS[kind] || TEXT_FIELDS[kind].indexOf(field) < 0) return { ok: false, error: 'bad field' };
+  var owner = person.user_id;
+  if (kind !== 'card') {
+    if (!person.is_rep) return { ok: false, error: 'not rep' };
+    owner = person.tec;
+  }
+  var text = String(b.text || '').slice(0, 3000);
+  var tr = b.translate ? translate_(text) : null;   /* 翻訳は鍵をかける前に */
+  return withLock_(function () {
+    var sh = sheet_(textTab_(kind));
+    var values = sh.getDataRange().getValues();
+    var row = 0, old = null;
+    for (var i = 1; i < values.length; i++) {
+      if (String(values[i][0]) === String(owner) && String(values[i][1]) === field) { row = i + 1; old = values[i]; break; }
+    }
+    /* 列: owner, field, text, lang, text_en, text_km, text_ja, translate_status, updated_by, updated_at */
+    var rec;
+    if (tr) rec = [owner, field, text, tr.lang, tr.en, tr.km, tr.ja, tr.status, person.user_id, new Date()];
+    else if (old) rec = [owner, field, text, old[3], old[4], old[5], old[6],
+                         String(old[2]) === text ? old[7] : (text.trim() ? 'pending' : 'empty'), person.user_id, new Date()];
+    else rec = [owner, field, text, '', '', '', '', text.trim() ? 'pending' : 'empty', person.user_id, new Date()];
+    if (row) sh.getRange(row, 1, 1, rec.length).setValues([rec]);
+    else sh.appendRow(rec);
+    CacheService.getScriptCache().remove('texts');
+    return { ok: true, translated: !!tr };
+  });
+}
+
+/* 3つのタブをまとめて読む（3秒だけ覚えておく）
+   { memo: {TEC: {memo: 項目}}, plan: {TEC: {欄: 項目}}, card: {user_id: {欄: 項目}} } */
+function textsAll_() {
+  var cache = CacheService.getScriptCache();
+  var hit = cache.get('texts');
+  if (hit) return JSON.parse(hit);
+  var out = {};
+  ['memo', 'plan', 'card'].forEach(function (kind) {
+    var m = out[kind] = {};
+    rows_(textTab_(kind)).forEach(function (r) {
+      if (!r.owner || !r.field) return;
+      var o = m[String(r.owner)] = m[String(r.owner)] || {};
+      o[String(r.field)] = {
+        text: String(r.text || ''), lang: r.lang || '', en: String(r.text_en || ''),
+        km: String(r.text_km || ''), ja: String(r.text_ja || ''), st: r.translate_status || '',
+        at: time_(r.updated_at)
+      };
+    });
+  });
+  try { cache.put('texts', JSON.stringify(out), 3); } catch (e) {}
+  return out;
+}
+
+/* D・E・F の画面に出すもの（名前は出さない） */
+function board_(user) {
+  var person = findParticipant_(user);
+  if (!person) return { ok: false, error: 'unknown user' };
+  var tec = person.tec, texts = textsAll_();
+  var all = latestAnswers_().filter(function (a) { return String(a.text_original).trim(); });
+  function item(a) { return { id: a.cid, qid: a.qid, tec: a.tec, orig: a.text_original, en: a.text_en, km: a.text_km, lang: a.lang }; }
+  var count = {};
+  likesLatest_().forEach(function (l) { count[l.answer_id] = (count[l.answer_id] || 0) + 1; });
+  var mine = myLikes_(user);
+  var popular = all.filter(function (a) { return likeGroup_(a.qid) === 'C' && count[a.cid]; })
+    .sort(function (x, y) { return count[y.cid] - count[x.cid]; }).slice(0, 5).map(item);
+  return {
+    ok: true, tec: tec, isRep: person.is_rep,
+    memo: (texts.memo[tec] || {}), plan: (texts.plan[tec] || {}), card: (texts.card[person.user_id] || {}),
+    material: {
+      ourQ13: all.filter(function (a) { return a.tec === tec && /^Q[123]$/.test(a.qid); }).map(item),
+      ourQ45: all.filter(function (a) { return a.tec === tec && (a.qid === 'Q4' || a.qid === 'Q5'); }).map(item),
+      popular: popular,
+      myQ45: all.filter(function (a) { return a.user_id === person.user_id && (a.qid === 'Q4' || a.qid === 'Q5'); }).map(item),
+      myLiked: all.filter(function (a) { return mine.indexOf(a.cid) >= 0; }).map(item)
+    }
+  };
 }
 
 /* ---------- Kin画面・閲覧用リンク ---------- */
@@ -343,7 +443,7 @@ function dash_(b) {
   likesLatest_().forEach(function (l) { (likers[l.answer_id] = likers[l.answer_id] || []).push(l.user_id); });
   var qids = rows_(TAB.questions).map(function (r) { return r.qid; }).filter(String);
   return {
-    ok: true, full: full, version: APP_VERSION, state: state_(), times: times_(),
+    ok: true, full: full, version: APP_VERSION, state: state_(), times: times_(), texts: textsAll_(),
     people: people.map(function (p) {
       var st = {};
       qids.forEach(function (q) {

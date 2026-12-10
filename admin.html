@@ -53,6 +53,15 @@
   textarea.disc { width: 100%; min-height: 70px; padding: 10px 12px; border-radius: 12px; border: 1.5px solid var(--line); background: var(--board); color: var(--chalk); font: inherit; font-size: 16px; }
   input[type=password] { width: 100%; max-width: 360px; min-height: 48px; padding: 10px 14px; border-radius: 12px; border: 1.5px solid var(--line); background: var(--board-2); color: var(--chalk); font: inherit; }
   .msg { min-height: 22px; font-size: 14px; margin-top: 8px; }
+  .tecgrid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+  @media (max-width: 900px) { .tecgrid { grid-template-columns: 1fr; } }
+  .tcol { background: var(--tec); color: var(--tec-ink); border-radius: 12px; padding: 10px 14px; }
+  .tcol .thead { font-weight: 700; font-size: 16px; margin-bottom: 4px; }
+  .tcol .tsec { font-weight: 700; font-size: 14px; margin-top: 10px; border-top: 1px solid rgba(0,0,0,.15); padding-top: 6px; }
+  .tfield { font-size: 12px; opacity: .75; margin-top: 4px; }
+  .ttxt { font-size: 15px; line-height: 1.5; white-space: pre-wrap; }
+  .tcol .muted, .lcard .muted { color: inherit; opacity: .55; }
+  .orig { font-size: 12px; opacity: .75; white-space: pre-wrap; }
 </style>
 </head>
 <body>
@@ -117,8 +126,32 @@ var T = {
   discNote:   ['問い6の回答から選ぶか、ここに直接書けます。', 'Pick from Q6 answers, or type it here.'],
   saved:      ['保存しました', 'Saved'],
   offline:    ['つながりません', 'Cannot connect'],
-  original:   ['原文', 'Original']
+  original:   ['原文', 'Original'],
+  tecTexts:   ['議論メモとTEC計画', 'Discussion notes and TEC plans'],
+  cards:      ['個人カード', 'Personal cards'],
+  notYet:     ['まだありません', 'Nothing yet'],
+  pending:    ['翻訳待ち', 'not translated yet']
 };
+/* 参加者の画面と同じ見出し（スプシの「文言」から。なければここ） */
+var LABEL_FALLBACK = {
+  'label.memo': ['議論メモ', 'Discussion notes'],
+  'plan.cont': ['続ける', 'Continue'], 'plan.exp': ['広げる', 'Expand'], 'plan.start': ['始める', 'Start'],
+  'plan.support': ['支援が必要なこと', 'Support we need'],
+  'plan.what': ['何を', 'What'], 'plan.how': ['どのように', 'How'], 'plan.who': ['誰に', 'To whom'],
+  'card.what': ['何をするか', 'What'], 'card.when': ['いつから', 'From when']
+};
+function lab(key) {
+  var l = B && B.labels && B.labels[key];
+  if (l && l[lang]) return l[lang];
+  var f = LABEL_FALLBACK[key];
+  return f ? f[lang === 'ja' ? 0 : 1] : key;
+}
+var PLAN = [
+  ['plan.cont', [['cont_what', 'plan.what'], ['cont_how', 'plan.how']]],
+  ['plan.exp', [['exp_who', 'plan.who'], ['exp_what', 'plan.what'], ['exp_how', 'plan.how']]],
+  ['plan.start', [['start_what', 'plan.what'], ['start_how', 'plan.how']]],
+  ['plan.support', [['support', '']]]
+];
 function t(k) {
   if (lang === 'km') {
     var l = B && B.labels && B.labels['admin.' + k];
@@ -156,6 +189,8 @@ function render() {
     '<div class="ctrl">' + stepHtml() + timerHtml() + '</div>' +
     '<div class="msg" id="msg">' + msgText + '</div>' +
     '<div class="panel" style="margin-top:6px">' + discussionHtml() + '</div>' +
+    '<div class="panel" style="margin-top:14px">' + tecTextsHtml() + '</div>' +
+    '<div class="panel" style="margin-top:14px">' + cardsHtml() + '</div>' +
     '<div class="panel" style="margin-top:14px">' + likesHtml() + '</div>' +
     '<div class="panel" style="margin-top:14px;margin-bottom:30px">' + progressHtml() + '</div>';
   tick();
@@ -262,6 +297,57 @@ function pickDisc(id) {
   if (!c) return;
   /* 画面に出す文：英語（なければ原文）。あとで欄の中で直せます */
   setDisc(id, c.en || c.orig);
+}
+
+/* ---------- 議論メモ・TEC計画・個人カード ---------- */
+/* 表示の言葉に合わせた文。翻訳がまだなら原文 */
+function itemText(it) {
+  if (!it || !String(it.text).trim()) return '';
+  var ok = it.st === 'ok' || it.st === 'partial';
+  if (!ok) return it.text;
+  return lang === 'ja' ? (it.ja || it.en || it.text) : lang === 'km' ? (it.km || it.text) : (it.en || it.text);
+}
+function itemHtml(it) {
+  var txt = itemText(it);
+  if (!txt) return '<span class="muted">—</span>';
+  var ok = it.st === 'ok' || it.st === 'partial';
+  return '<div class="ttxt">' + RS.esc(txt) + '</div>' +
+    (!ok ? '<div class="orig muted">(' + t('pending') + ')</div>' : (it.text !== txt ? '<div class="orig">' + t('original') + ': ' + RS.esc(it.text) + '</div>' : ''));
+}
+function tecTextsHtml() {
+  var tx = D.texts || { memo: {}, plan: {}, card: {} };
+  var h = '<h2>' + t('tecTexts') + '</h2><div class="tecgrid">';
+  ['PTEC', 'BTEC', 'KCTEC'].forEach(function (tec) {
+    var memo = (tx.memo[tec] || {}).memo, plan = tx.plan[tec] || {};
+    var rep = D.people.filter(function (p) { return p.tec === tec && p.rep; })[0];
+    h += '<div class="tcol tec-' + tec + '"><div class="thead">' + tec + (rep ? ' · ✎ ' + RS.esc(personName(rep.id)) : '') + '</div>' +
+      '<div class="tsec">' + RS.esc(lab('label.memo')) + '</div>' + itemHtml(memo);
+    PLAN.forEach(function (sec) {
+      h += '<div class="tsec">' + RS.esc(lab(sec[0])) + '</div>';
+      sec[1].forEach(function (f) {
+        h += (f[1] ? '<div class="tfield">' + RS.esc(lab(f[1])) + '</div>' : '') + itemHtml(plan[f[0]]);
+      });
+    });
+    h += '</div>';
+  });
+  return h + '</div>';
+}
+function cardsHtml() {
+  var tx = (D.texts && D.texts.card) || {};
+  var h = '<h2>' + t('cards') + '</h2>';
+  var any = false;
+  ['PTEC', 'BTEC', 'KCTEC'].forEach(function (tec) {
+    D.people.filter(function (p) { return p.tec === tec; }).forEach(function (p) {
+      var c = tx[p.id] || {};
+      if (!itemText(c.what) && !itemText(c.when)) return;
+      any = true;
+      h += '<div class="lcard tec-' + tec + '" style="grid-template-columns:1fr"><div>' +
+        '<div class="who">' + RS.esc(personName(p.id)) + ' · ' + tec + '</div>' +
+        '<div class="tfield">' + RS.esc(lab('card.what')) + '</div>' + itemHtml(c.what) +
+        '<div class="tfield">' + RS.esc(lab('card.when')) + '</div>' + itemHtml(c.when) + '</div></div>';
+    });
+  });
+  return h + (any ? '' : '<div class="empty">' + t('notYet') + '</div>');
 }
 
 /* ---------- 👍 の集計 ---------- */

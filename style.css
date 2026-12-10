@@ -161,3 +161,26 @@ textarea.write:focus { outline: 3px solid var(--chalk); }
 .like.full { opacity: .35; }
 .whobtn { background: none; border: none; color: var(--chalk-dim); font: inherit; font-size: 14px; padding: 6px 0; cursor: pointer; text-align: left; }
 .whobtn .pen { margin-left: 6px; font-size: 12px; border: 1px solid var(--line); border-radius: 999px; padding: 2px 8px; white-space: nowrap; }
+
+/* ---------- 第3段階：議論メモ・TEC計画・個人カード ---------- */
+.dq { background: var(--board-2); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 16px; margin-bottom: 14px; }
+.sec { margin: 14px 0 6px; }
+.sec .km { font-size: 19px; font-weight: 700; margin-right: 8px; }
+.sec .en { font-size: 14px; color: var(--chalk-dim); }
+.flabel { margin: 10px 0 4px; font-size: 14px; color: var(--chalk-dim); }
+.flabel .km { font-weight: 600; color: var(--chalk); }
+.role { font-size: 14px; color: var(--chalk-dim); margin: 0 0 6px; }
+.role.me { color: #e7c66b; }
+textarea.write.small { min-height: 3.6em; margin-top: 0; font-size: 16px; padding: 10px 14px; }
+.readbox { margin: 0 0 6px; min-height: 2.6em; }
+.muted-ink { opacity: .6; }
+.psec { border-top: 1px solid var(--line); margin-top: 10px; padding-top: 2px; }
+.psec:first-of-type { border-top: none; }
+details.mats { margin: 6px 0 8px; border: 1px dashed var(--line); border-radius: 12px; padding: 6px 12px; }
+details.mats summary { cursor: pointer; font-size: 14px; color: var(--chalk-dim); min-height: 32px; line-height: 32px; }
+details.mats summary .km { color: var(--chalk); font-weight: 600; }
+details.mats[open] summary { margin-bottom: 8px; }
+.acard.mat { padding: 8px 12px; margin-bottom: 8px; }
+.acard.mat .big { font-size: 16px; }
+.acard.preview { margin-top: 16px; }
+.acard.preview .big { font-size: 20px; }

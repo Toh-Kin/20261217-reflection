@@ -26,7 +26,7 @@
 <script src="common.js"></script>
 <script>
 /* ================================================================
-   参加者の画面（A：名前を選んで書く、B：読む・👍、残り時間）
+   参加者の画面（A：名前を選んで書く、B：読む・👍、D：議論メモ、E：TEC計画、F：個人カード、残り時間）
    ================================================================ */
 var B = RS.store.get('boot', null);       /* 名簿・問い・文言（前回の分を先に使う） */
 var me = RS.store.get('me', null);        /* 自分の名前（端末が覚える） */
@@ -39,6 +39,7 @@ var readTab = RS.store.get('readTab', 'Q1');
 var answers = null;                       /* 他者の回答 */
 var online = true;
 var timer = RS.store.get('timer', null); /* タイマー（いつ終わるか、止まっているか） */
+var S = RS.store.get('state', {});        /* 議論の問いなど */
 
 var TECS = ['PTEC', 'BTEC', 'KCTEC'];
 /* ステップは A〜G で表す（問いの 1〜6 と見分けるため） */
@@ -47,7 +48,7 @@ function SL(n) { return LETTERS.charAt(n - 1) || String(n); }
 var FALLBACK = {
   step1: ['Your info + reflection'], step2: ["Read others' answers"], step3: ['Learn from others'],
   step4: ['Discuss with others'], step5: ['TEC plan for 2027'], step6: ['My next step'], step7: ['Check-out'],
-  'btn.next': ['Next'], 'btn.back': ['Back'], 'btn.submit': ['Submit'], 'btn.changeName': ['Change name'],
+  'btn.next': ['Next'], 'btn.back': ['Back'], 'btn.save': ['Save'], 'btn.submit': ['Submit'], 'btn.changeName': ['Change name'],
   'status.saved': ['Saved'], 'status.saving': ['Saving...'], 'status.offline': ['Offline (will send when connected)'],
   'status.submitted': ['Submitted'], 'label.writeLang': ['Write in Khmer or English'],
   'label.required': ['Required'], 'label.optional': ['Optional'], 'label.you': ['You'],
@@ -56,7 +57,17 @@ var FALLBACK = {
   'msg.sampleNames': ["If you can't find your name, please tell the staff."],
   'label.wantToHear': ['I want to hear more'], 'label.agree': ['I agree'],
   'label.likeQ123': ['Q1–Q3: pick up to 2 answers you want to hear more about'],
-  'label.likeQ6': ['Q6: pick up to 2 ideas you agree with']
+  'label.likeQ6': ['Q6: pick up to 2 ideas you agree with'],
+  'label.discussionQ': ['Discussion question'], 'label.memo': ['Discussion notes'],
+  'label.youAreRep': ['You are the writer for your TEC.'], 'label.repWrites': ['Your TEC representative writes here.'],
+  'msg.notSet': ['The question will be shown soon.'], 'msg.emptyYet': ['Nothing written yet.'],
+  'plan.cont': ['Continue'], 'plan.exp': ['Expand'], 'plan.start': ['Start'], 'plan.support': ['Support we need'],
+  'plan.what': ['What'], 'plan.how': ['How'], 'plan.who': ['To whom'],
+  'plan.supportHint': ["Things we cannot change by ourselves (internet, AI tools, etc.)"],
+  'label.ourQ13': ["Our TEC's answers to Q1–Q3"], 'label.ourQ45': ["Our TEC's answers to Q4–Q5"],
+  'label.popular': ['Answers many people want to hear more about'],
+  'card.what': ['What will I do?'], 'card.when': ['From when?'], 'card.template': ['I will [1], starting from [2].'],
+  'label.myQ45': ['My answers to Q4–Q5'], 'label.myLikes': ['Answers I liked'], 'label.ourPlan': ['Our TEC plan']
 };
 
 /* ---------- 文言 ---------- */
@@ -94,6 +105,14 @@ function enqueue(kind, body) {
     /* 同じ問いの下書きは、いちばん新しいものだけ送ればよい */
     outbox = outbox.filter(function (x) { return !(x.kind === 'draft' && x.body.user === body.user && x.body.qid === body.qid); });
   }
+  if (kind === 'text') {
+    /* 同じ欄は、いちばん新しい文だけ送ればよい（翻訳の指示は引き継ぐ） */
+    outbox = outbox.filter(function (x) {
+      var same = x.kind === 'text' && x.body.user === body.user && x.body.kind === body.kind && x.body.field === body.field;
+      if (same && x.body.translate) body.translate = true;
+      return !same;
+    });
+  }
   if (kind === 'like') {
     /* 同じ回答への 👍 は、最後の押し方だけ送ればよい */
     outbox = outbox.filter(function (x) { return !(x.kind === 'like' && x.body.user === body.user && x.body.target === body.target); });
@@ -107,11 +126,15 @@ function flush() {
   if (flushing || !outbox.length) { showSave(); return; }
   flushing = true; showSave();
   var item = outbox[0];
-  var action = { draft: 'saveDraft', submit: 'submit', like: 'like' }[item.kind];
+  var action = { draft: 'saveDraft', submit: 'submit', like: 'like', text: 'saveText' }[item.kind];
   RS.post(action, item.body).then(function (j) {
     /* 届いたら（エラーで受け取れない内容でも）順番待ちから外す */
     outbox.shift(); saveOutbox();
     if (item.kind === 'like' && j.myLikes && me && item.body.user === me.id) syncLikes(j.myLikes);
+    if (item.kind === 'text' && j.ok && item.body.translate && me && item.body.user === me.id) {
+      var d = trDone(); d[txKey(item.body.kind, item.body.field)] = item.body.text; RS.store.set('textsTr:' + me.id, d);
+    }
+    if (item.kind === 'text' && j.error === 'not rep') loadBoard();
     lastFail = false; setOnline(true);
     if (!j.ok) console.warn('server said', j);
   }).catch(function () {
@@ -162,6 +185,9 @@ function render() {
   /* A：名前を選んだら、そのまま書く */
   if (step <= 1) return renderWrite();
   if (step === 2) return renderRead();
+  if (step === 4) return renderDiscuss();
+  if (step === 5) return renderPlan();
+  if (step === 6) return renderCard();
   return renderNotYet();
 }
 
@@ -187,7 +213,8 @@ function choose() {
   var changed = !me || me.id !== p.id;
   me = p; picking = false;
   RS.store.set('me', me);
-  if (changed) { qIdx = 0; RS.store.set('qIdx', 0); restoreMine(); }
+  if (changed) { qIdx = 0; RS.store.set('qIdx', 0); BD = null; restoreMine(); }
+  if (step >= 4 && step <= 6) loadBoard();
   render();
 }
 /* 別の端末で開き直したとき、サーバーにある自分の文を戻す */
@@ -383,6 +410,228 @@ function loadAnswers() {
 }
 setInterval(function () { if (step === 2 && me && !picking) loadAnswers(); }, 10000);
 
+/* ---------- D・E・F：議論メモ・TEC計画・個人カード ---------- */
+var BD = null;                 /* サーバーから読んだメモ・計画・カード・材料 */
+var KIND_OF_STEP = { 4: 'memo', 5: 'plan', 6: 'card' };
+var TEXT_FIELDS = {
+  memo: ['memo'],
+  plan: ['cont_what', 'cont_how', 'exp_who', 'exp_what', 'exp_how', 'start_what', 'start_how', 'support'],
+  card: ['what', 'when']
+};
+/* TEC計画の8つの欄（見出し・欄・横に出す材料） */
+var PLAN = [
+  { key: 'plan.cont', fields: [['cont_what', 'plan.what'], ['cont_how', 'plan.how']], mat: 'ourQ13' },
+  { key: 'plan.exp', fields: [['exp_who', 'plan.who'], ['exp_what', 'plan.what'], ['exp_how', 'plan.how']], mat: 'popular' },
+  { key: 'plan.start', fields: [['start_what', 'plan.what'], ['start_how', 'plan.how']], mat: 'ourQ45' },
+  { key: 'plan.support', fields: [['support', 'plan.supportHint']] }
+];
+var MAT_LABEL = { ourQ13: 'label.ourQ13', popular: 'label.popular', ourQ45: 'label.ourQ45' };
+var textTimers = {};
+
+function txKey(kind, field) { return kind + '|' + field; }
+function myTexts() { return me ? RS.store.get('texts:' + me.id, {}) : {}; }
+function setMyText(k, text) { var t = myTexts(); t[k] = { text: text, at: RS.serverNow() }; RS.store.set('texts:' + me.id, t); }
+function trDone() { return me ? RS.store.get('textsTr:' + me.id, {}) : {}; }
+function srvItem(kind, field) {
+  var o = BD && BD[kind];
+  return o && o[field];
+}
+function canEdit(kind) { return kind === 'card' || !!(BD && BD.isRep); }
+function curText(kind, field) {
+  var l = myTexts()[txKey(kind, field)];
+  if (canEdit(kind) && l) return l.text;
+  var sv = srvItem(kind, field);
+  return sv ? sv.text : '';
+}
+function pendingText(kind, field) {
+  return outbox.some(function (x) { return x.kind === 'text' && x.body.kind === kind && x.body.field === field; });
+}
+
+/* サーバーの文を、自分の端末の文に取り込む（別の端末で書いた分や、前の代表者が書いた分） */
+function mergeBoard() {
+  if (!BD || !me) return;
+  var t = myTexts(), d = trDone(), a = document.activeElement, changed = false;
+  Object.keys(TEXT_FIELDS).forEach(function (kind) {
+    if (!canEdit(kind)) return;
+    TEXT_FIELDS[kind].forEach(function (f) {
+      var k = txKey(kind, f), sv = srvItem(kind, f), l = t[k];
+      if (!sv) return;
+      var focused = a && a.getAttribute && a.getAttribute('data-k') === k;
+      if (!l || (sv.at > (l.at || 0) && sv.text !== l.text && !pendingText(kind, f) && !focused)) {
+        t[k] = { text: sv.text, at: sv.at }; changed = true;
+      }
+      if ((sv.st === 'ok' || sv.st === 'partial') && t[k] && t[k].text === sv.text) d[k] = sv.text;
+    });
+  });
+  RS.store.set('texts:' + me.id, t); RS.store.set('textsTr:' + me.id, d);
+  return changed;
+}
+var boardLoading = false;
+function loadBoard() {
+  if (!me || boardLoading) return;
+  boardLoading = true;
+  RS.get('board', { user: me.id }).then(function (j) {
+    if (!j.ok) return;
+    var before = JSON.stringify(BD);
+    BD = j; RS.store.set('board:' + me.id, j);
+    mergeBoard();
+    if (JSON.stringify(BD) !== before && step >= 4 && step <= 6 && !picking && !isTyping()) render();
+  }).catch(function () {}).then(function () { boardLoading = false; });
+}
+setInterval(function () { if (me && !picking && step >= 4 && step <= 6) loadBoard(); }, 5000);
+
+/* 書いた欄の翻訳を頼む（「保存」ボタン、またはステップが進んだとき） */
+function translateAll(kind) {
+  if (!me || !canEdit(kind)) return 0;
+  var t = myTexts(), d = trDone(), n = 0;
+  TEXT_FIELDS[kind].forEach(function (f) {
+    var k = txKey(kind, f), l = t[k];
+    if (!l || l.text === d[k]) return;
+    clearTimeout(textTimers[k]);
+    enqueue('text', { user: me.id, kind: kind, field: f, text: l.text, translate: true });
+    n++;
+  });
+  return n;
+}
+function saveNow(kind) {
+  translateAll(kind);
+  var el = document.getElementById('msg');
+  if (el) el.innerHTML = '<div class="ok" style="margin-top:8px">✓ ' + enOnly('status.saved') + '</div>';
+  showSave();
+}
+
+/* 見出し（クメール語を大きく、英語を小さく） */
+function head(key) {
+  var l = L(key);
+  return '<div class="sec">' + (l.km ? '<span class="km">' + RS.esc(l.km) + '</span>' : '') + '<span class="en">' + RS.esc(l.en) + '</span></div>';
+}
+function small(key) {
+  var l = L(key);
+  return '<div class="flabel">' + (l.km ? '<span class="km">' + RS.esc(l.km) + '</span> ' : '') + '<span class="en">' + RS.esc(l.en) + '</span></div>';
+}
+function srvAsAnswer(sv) {
+  var ok = sv.st === 'ok' || sv.st === 'partial';
+  return { orig: sv.text, lang: ok ? sv.lang : '', en: ok ? sv.en : '', km: ok ? sv.km : '' };
+}
+function fieldHtml(kind, field, labelKey, lines) {
+  var k = txKey(kind, field);
+  var h = labelKey ? small(labelKey) : '';
+  if (canEdit(kind)) {
+    return h + '<textarea class="write small tec-' + RS.esc(me.tec) + '" data-k="' + k + '" data-kind="' + kind + '" data-field="' + field +
+      '" lang="km" style="min-height:' + (lines || 3) * 1.8 + 'em">' + RS.esc(curText(kind, field)) + '</textarea>';
+  }
+  var sv = srvItem(kind, field);
+  return h + '<div class="readbox acard tec-' + RS.esc(me.tec) + '">' +
+    (sv && sv.text.trim() ? textPair(srvAsAnswer(sv)) : '<span class="muted-ink">' + enOnly('msg.emptyYet') + '</span>') + '</div>';
+}
+function roleLine(kind) {
+  if (kind === 'card') return '';
+  return '<div class="role' + (canEdit(kind) ? ' me' : '') + '">' + (canEdit(kind) ? '✎ ' : '👀 ') +
+    '<span class="km">' + RS.esc(L(canEdit(kind) ? 'label.youAreRep' : 'label.repWrites').km) + '</span> ' +
+    '<span class="en">' + enOnly(canEdit(kind) ? 'label.youAreRep' : 'label.repWrites') + '</span></div>';
+}
+function saveBar(kind) {
+  if (!canEdit(kind)) return '';
+  return '<div class="under"><span>' + enOnly('label.writeLang') + '</span><span id="save" class="save"></span></div><div id="msg"></div>' +
+    '<div class="bottom"><button class="btn primary" onclick="saveNow(\'' + kind + '\')">' + bi('btn.save') + '</button></div>';
+}
+function matHtml(list) {
+  if (!list || !list.length) return '<div class="muted" style="padding:6px 0">—</div>';
+  return list.map(function (a) {
+    return '<div class="acard mat tec-' + RS.esc(a.tec) + '"><div class="meta">' + RS.esc(a.tec) + ' · ' + RS.esc(a.qid) + '</div>' + textPair(a) + '</div>';
+  }).join('');
+}
+function details(labelKey, inner, open) {
+  var l = L(labelKey);
+  return '<details class="mats"' + (open ? ' open' : '') + '><summary>' + (l.km ? '<span class="km">' + RS.esc(l.km) + '</span> ' : '') +
+    '<span class="en">' + RS.esc(l.en) + '</span></summary>' + inner + '</details>';
+}
+function wireText() {
+  [].forEach.call(document.querySelectorAll('textarea[data-k]'), function (ta) {
+    ta.addEventListener('input', function () {
+      var k = ta.getAttribute('data-k'), kind = ta.getAttribute('data-kind'), f = ta.getAttribute('data-field');
+      setMyText(k, ta.value);
+      if (kind === 'card') updatePreview();
+      var el = document.getElementById('save'); if (el) { el.textContent = L('status.saving').en; el.className = 'save'; }
+      var m = document.getElementById('msg'); if (m) m.innerHTML = '';
+      clearTimeout(textTimers[k]);
+      textTimers[k] = setTimeout(function () {
+        enqueue('text', { user: me.id, kind: kind, field: f, text: ta.value, translate: false });
+      }, 1500);
+    });
+  });
+  showSave();
+}
+function needBoard() {
+  if (BD) return false;
+  BD = RS.store.get('board:' + me.id, null);
+  loadBoard();
+  if (!BD) { document.getElementById('main').innerHTML = '<div class="empty">Loading…</div>'; return true; }
+  return false;
+}
+
+/* ---------- D：他者との議論（議論メモ） ---------- */
+function renderDiscuss() {
+  if (needBoard()) return;
+  var q = S.discussionText
+    ? '<div class="q-km">' + RS.esc(S.discussionKm || S.discussionText) + '</div><div class="q-en">' + RS.esc(S.discussionEn || S.discussionText) + '</div>'
+    : '<div class="q-en">' + enOnly('msg.notSet') + '</div>';
+  document.getElementById('main').innerHTML =
+    '<div class="dq">' + small('label.discussionQ') + q + '</div>' +
+    head('label.memo') + roleLine('memo') + fieldHtml('memo', 'memo', null, 7) + saveBar('memo');
+  wireText();
+}
+
+/* ---------- E：TEC計画 ---------- */
+function renderPlan() {
+  if (needBoard()) return;
+  var h = roleLine('plan');
+  PLAN.forEach(function (sec) {
+    h += '<div class="psec">' + head(sec.key);
+    if (sec.mat && canEdit('plan')) h += details(MAT_LABEL[sec.mat], matHtml(BD.material[sec.mat]), false);
+    sec.fields.forEach(function (f) { h += fieldHtml('plan', f[0], f[1], 2); });
+    h += '</div>';
+  });
+  document.getElementById('main').innerHTML = h + saveBar('plan');
+  wireText();
+}
+
+/* ---------- F：個人の次の一歩（個人カード） ---------- */
+function planSummary() {
+  var h = '';
+  PLAN.forEach(function (sec) {
+    var parts = sec.fields.map(function (f) { var sv = srvItem('plan', f[0]); return sv && sv.text.trim() ? sv : null; }).filter(Boolean);
+    if (!parts.length) return;
+    h += '<div class="acard mat tec-' + RS.esc(me.tec) + '"><div class="meta">' + RS.esc(L(sec.key).en) + '</div>' +
+      parts.map(function (sv) { return textPair(srvAsAnswer(sv)); }).join('') + '</div>';
+  });
+  return h || '<div class="muted" style="padding:6px 0">—</div>';
+}
+function cardLine(lang) {
+  var tpl = L('card.template')[lang] || '';
+  if (tpl.indexOf('[1]') < 0 || tpl.indexOf('[2]') < 0) return '';
+  var w = curText('card', 'what').trim() || '…', n = curText('card', 'when').trim() || '…';
+  return tpl.replace('[1]', w).replace('[2]', n);
+}
+function updatePreview() {
+  var el = document.getElementById('preview');
+  if (!el) return;
+  var km = cardLine('km'), en = cardLine('en');
+  el.innerHTML = (km ? '<div class="big">' + RS.esc(km) + '</div>' : '') + (en ? '<div class="small">' + RS.esc(en) + '</div>' : '');
+}
+function renderCard() {
+  if (needBoard()) return;
+  document.getElementById('main').innerHTML =
+    details('label.myQ45', matHtml(BD.material.myQ45), true) +
+    details('label.myLikes', matHtml(BD.material.myLiked), false) +
+    details('label.ourPlan', planSummary(), false) +
+    '<div class="psec">' + fieldHtml('card', 'what', 'card.what', 3) + fieldHtml('card', 'when', 'card.when', 1) + '</div>' +
+    '<div class="acard preview tec-' + RS.esc(me.tec) + '" id="preview"></div>' +
+    saveBar('card');
+  updatePreview();
+  wireText();
+}
+
 /* ---------- まだ作っていないステップ ---------- */
 function renderNotYet() {
   document.getElementById('main').innerHTML =
@@ -397,13 +646,19 @@ function poll() {
     timer = { endAt: j.state.timerEndAt, paused: j.state.paused, remainingMs: j.state.remainingMs };
     RS.store.set('timer', timer);
     tick();
+    var discChanged = S.discussionText !== j.state.discussionText || S.discussionKm !== j.state.discussionKm;
+    S = j.state; RS.store.set('state', S);
     var s = j.state.step;
+    if (s === step && step === 4 && discChanged && me && !picking && !isTyping()) render();
     if (s !== step) {
       var prev = step;
       step = s; RS.store.set('step', s);
       /* 書く時間が終わったら、まだ送っていない文をまとめて送る */
       if (prev === 1 && s > 1 && me) submitAll();
+      /* メモ・計画・カードの画面を離れたら、書いた文を翻訳して保存する */
+      if (KIND_OF_STEP[prev] && me && BD) translateAll(KIND_OF_STEP[prev]);
       if (s === 2) answers = null;
+      if (s >= 4 && s <= 6 && me) loadBoard();
       render();
       window.scrollTo(0, 0);
     }
@@ -432,6 +687,7 @@ RS.get('boot').then(function (j) {
   if (me && !B.roster.some(function (p) { return p.id === me.id; })) { me = null; picking = true; RS.store.del('me'); }
   if (!isTyping()) render();
   if (me) restoreMine();
+  if (me && step >= 4 && step <= 6) loadBoard();
 }).catch(function () { setOnline(false); render(); });
 poll();
 setInterval(poll, (RS.cfg.pollSec || 3) * 1000);
