@@ -68,14 +68,6 @@
   .closing .qhead { font-size: 15px; font-weight: 700; margin: 14px 0 6px; }
   .ccard .cl { font-size: 17px; line-height: 1.6; white-space: pre-wrap; }
   .ccard .cn { font-size: 12px; opacity: .7; margin-top: 4px; }
-  /* 印刷するときは白い紙に */
-  @media print {
-    body, html { background: #fff !important; color: #000 !important; }
-    .head, .noprint { display: none !important; }
-    .panel { background: #fff !important; border-color: #bbb !important; break-inside: avoid; }
-    .lcard, .tcol { break-inside: avoid; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-    .closing h2.big { color: #000; }
-  }
 </style>
 </head>
 <body>
@@ -148,7 +140,6 @@ var T = {
   openScreen: ['投影画面を開く', 'Open projector screen'],
   closing:    ['締めくくり一覧', 'Closing summary'],
   back:       ['◀ 運営画面に戻る', '◀ Back'],
-  print:      ['印刷する', 'Print'],
   topLikes:   ['👍 の多い回答', 'Most liked answers']
 };
 /* 参加者の画面と同じ見出し（スプシの「文言」から。なければここ） */
@@ -222,7 +213,7 @@ function setLang(l) { lang = l; RS.store.set('adminLang', l); render(); }
 var view = location.hash === '#closing' ? 'closing' : 'main';
 function setView(v) { view = v; history.replaceState(null, '', v === 'closing' ? '#closing' : location.pathname + location.search); render(); window.scrollTo(0, 0); }
 
-/* ---------- 締めくくり一覧（👍 の多い回答・TEC計画・個人カード。印刷できる） ---------- */
+/* ---------- 締めくくり一覧（👍 の多い回答・TEC計画・個人カード） ---------- */
 function cardLineAdmin(c) {
   /* 「私は、〜を、〜から始めます。」の形。日本語はスプシの文言（ja）の型があれば使う */
   var lb = B && B.labels && B.labels['card.template'];
@@ -231,8 +222,7 @@ function cardLineAdmin(c) {
   return tpl.replace('[1]', itemText(c.what) || '…').replace('[2]', itemText(c.when) || '…');
 }
 function closingHtml() {
-  var h = '<div class="tools noprint"><button class="btn" onclick="setView(\'main\')">' + t('back') + '</button>' +
-    '<button class="btn primary" onclick="window.print()">🖨 ' + t('print') + '</button></div><div class="closing">';
+  var h = '<div class="tools"><button class="btn" onclick="setView(\'main\')">' + t('back') + '</button>' + '</div><div class="closing">';
   h += '<h2 class="big">' + t('topLikes') + '</h2>';
   ['Q1', 'Q2', 'Q3', 'Q6'].forEach(function (q) {
     var list = D.cards.filter(function (c) { return c.qid === q && c.likers.length; })
